@@ -245,7 +245,8 @@ GEIMSER_ES_TRANSLATIONS = {
 }.freeze
 
 def geimser_apply_spanish_translations
-  locales = Locale.where(active: true).where('locale LIKE ?', 'es-%').pluck(:locale)
+  # es-ca es catalan en Zammad, no espanol.
+  locales = Locale.where(active: true).where('locale LIKE ?', 'es-%').where.not(locale: 'es-ca').pluck(:locale)
   updated = 0
 
   locales.each do |locale|
