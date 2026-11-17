@@ -2,6 +2,14 @@
   if (window.__geimserUiLoaded) return;
   window.__geimserUiLoaded = true;
 
+  /* QA ITSM-09: la app cargó; se reinicia el contador de reintentos que usa
+     la página de recuperación 502 (branding/errors/geimser-50x.html). */
+  try {
+    window.sessionStorage.removeItem("geimser502");
+  } catch (_error) {
+    // Almacenamiento no disponible: el contador solo ajusta la espera.
+  }
+
   var GEIMSER_GENERIC_PASSWORD = "GEimser.2026!";
   var GEIMSER_FORCE_PASSWORD_KEY = "geimser_must_change_password";
   var geimserPasswordChangeState = {
@@ -2984,6 +2992,7 @@
         '  <div>',
         '    <span>Inventario MeshCentral</span>',
         '    <h2>Equipos registrados</h2>',
+        '    <small class="geimser-native-cmdb-assets-note">M&oacute;dulo independiente del interruptor CMDB: este inventario se sincroniza desde MeshCentral aunque la vinculaci&oacute;n con tickets est&eacute; apagada.</small>',
         '  </div>',
         '  <button type="button" class="geimser-native-cmdb-refresh">Actualizar</button>',
         '</header>',
@@ -3044,6 +3053,103 @@
     window.location.href = "/geimser/bot/login?return_origin=" + encodeURIComponent(origin) + (desktopMode === "desktop" ? "&desktop=1" : "");
   }
 
+  /* QA ITSM-03: el acceso a notificaciones es el logo junto a la búsqueda.
+     Se le da nombre accesible, foco con teclado y un texto al pasar el cursor
+     que incluye los avisos sin leer. */
+  function ensureNotificationsAccess() {
+    var toggle = document.querySelector("#navigation .js-toggleNotifications");
+    if (!toggle) return;
+
+    var counter = toggle.querySelector(".js-notificationsCounter");
+    var count = parseInt(((counter && counter.textContent) || "").replace(/\D+/g, ""), 10) || 0;
+    var label = count > 0
+      ? "Notificaciones (" + count + " sin leer)"
+      : "Notificaciones";
+
+    if (toggle.getAttribute("aria-label") !== label) {
+      toggle.setAttribute("aria-label", label);
+      toggle.setAttribute("title", label);
+    }
+    if (!toggle.hasAttribute("role")) toggle.setAttribute("role", "button");
+    if (!toggle.hasAttribute("tabindex")) toggle.setAttribute("tabindex", "0");
+
+    if (!toggle.__geimserKeyboard) {
+      toggle.__geimserKeyboard = true;
+      toggle.addEventListener("keydown", function (event) {
+        if (event.key !== "Enter" && event.key !== " ") return;
+        event.preventDefault();
+        toggle.click();
+      });
+    }
+  }
+
+  /* QA ITSM-04 / ITSM-05 / ITSM-06: ayudas bajo el título de ajustes cuyo
+     efecto no se entiende solo con el interruptor. */
+  var GEIMSER_SETTING_HINTS = {
+    "#system/integration/idoit": {
+      title: "Qué controla el interruptor CMDB",
+      items: [
+        "Activado: los agentes pueden consultar y vincular equipos CMDB desde la barra lateral de cada ticket.",
+        "Apagado: los tickets no muestran la vinculación con CMDB.",
+        "El inventario MeshCentral de esta página es un módulo aparte: sigue mostrando los equipos aunque el interruptor esté apagado."
+      ]
+    },
+    "#manage/time_accounting": {
+      title: "Qué hace el Control de tiempos",
+      items: [
+        "Activado: al guardar una actualización de ticket, el sistema pide al agente registrar el tiempo dedicado.",
+        "En la pestaña Ajustes, el Selector limita a qué tickets se aplica; sin condiciones se aplica a todos.",
+        "El tiempo registrado se revisa en la pestaña Tiempo contabilizado."
+      ]
+    },
+    "#manage/knowledge_base": {
+      title: "Antes de usar la base de conocimientos",
+      items: [
+        "La primera vez, seleccione el idioma principal (por ejemplo, Español) y guarde.",
+        "Después podrá crear categorías y respuestas, y publicarlas para agentes o clientes."
+      ]
+    }
+  };
+
+  function ensureSettingHints() {
+    var route = window.location.hash || "";
+    var hint = GEIMSER_SETTING_HINTS[route];
+    var app = document.querySelector("#app");
+    if (!app) return;
+
+    Array.from(app.querySelectorAll(".geimser-setting-hint")).forEach(function (el) {
+      if (el.getAttribute("data-route") !== route) el.remove();
+    });
+    if (!hint) return;
+
+    var pane = app.querySelector(".content.active") || app;
+    if (pane.querySelector(".geimser-setting-hint")) return;
+
+    var header = Array.from(pane.querySelectorAll(".page-header")).find(function (el) {
+      return el.offsetParent !== null;
+    });
+    if (!header || !header.parentElement) return;
+
+    var box = document.createElement("div");
+    box.className = "geimser-setting-hint";
+    box.setAttribute("role", "note");
+    box.setAttribute("data-route", route);
+
+    var title = document.createElement("strong");
+    title.textContent = hint.title;
+    box.appendChild(title);
+
+    var list = document.createElement("ul");
+    hint.items.forEach(function (text) {
+      var item = document.createElement("li");
+      item.textContent = text;
+      list.appendChild(item);
+    });
+    box.appendChild(list);
+
+    header.parentElement.insertBefore(box, header.nextSibling);
+  }
+
   function applyGeimserUi() {
     var app = document.querySelector("#app");
     if (!app) return;
@@ -3073,6 +3179,8 @@
     ensureProfileLogoutFallback();
     normalizeNativeCmdbLabels();
     syncNativeCmdbAssetsPanel();
+    ensureNotificationsAccess();
+    ensureSettingHints();
     normalizeDashboardMetricIcons();
     ensurePasswordVisibilityToggle();
     ensureTemporaryPasswordUserForm();

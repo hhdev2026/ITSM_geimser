@@ -215,3 +215,26 @@ Al clonar este repo, inicializa el submodulo:
 ```bash
 git submodule update --init --recursive
 ```
+
+## QA noviembre 2026 (Manual de revisión QA para jefatura)
+
+| Hallazgo | Cambio |
+| --- | --- |
+| ITSM-01, ITSM-11 (textos en inglés) | `scripts/geimser_translations_es.rb`: 214 traducciones que Zammad 7.0.1 trae vacías en es-es/es-co/es-mx (guía inicial, ayudas de Mis estadísticas, doble factor, borradores, búsqueda, etc.). Se aplican desde `configure_geimser.rb` solo sobre registros vacíos o iguales al inglés, sin pisar personalizaciones. |
+| ITSM-02, ITSM-13 (panel claro / bajo contraste) | `geimser.css`: las variables `--menu-*` de Zammad apuntaban a `--background-tertiary` (claro). La zona de pestañas abiertas y la fila de usuario ahora usan los tokens de la nav en ambos temas; la pestaña inactiva se distingue por tachado. La barra de acciones del ticket usa tokens (antes blanco fijo en modo oscuro). |
+| ITSM-03 (notificaciones) | `geimser.js` `ensureNotificationsAccess`: nombre accesible y `title` "Notificaciones (N sin leer)", foco y activación con Enter/Espacio. |
+| ITSM-04, ITSM-05, ITSM-06 (claridad) | `geimser.js` `ensureSettingHints`: ayuda bajo el título en CMDB, Control de tiempos y Base de conocimientos. El inventario MeshCentral indica que es independiente del interruptor. |
+| ITSM-08 (lista de etiquetas) | `.ui-autocomplete`: altura máxima `min(240px, 40vh)` con scroll interno y colores de panel (antes texto blanco sobre gris claro). |
+| ITSM-09 (502) | `branding/errors/geimser-50x.html` + `scripts/apply_nginx_error_page.sh`: página de recuperación con reintento automático en el nginx del host, conservando la ruta del ticket. `scripts/diagnose_502.sh` reúne reinicios, OOM y errores de upstream para buscar la causa. |
+| ITSM-10 (menú del ticket) | La barra de acciones sube sobre el sidebar del ticket mientras el menú "Mantenerse en la pestaña" está abierto, y el menú muestra sus textos completos. |
+| ITSM-07, ITSM-12 | Sin defecto funcional; sin cambios de código. |
+
+Despliegue en el servidor:
+
+```bash
+docker-compose build && docker-compose up -d
+docker-compose run --rm zammad-railsserver bundle exec rails r /opt/zammad/contrib/geimser/configure_geimser.rb
+sudo bash scripts/apply_nginx_error_page.sh
+bash scripts/check_frontend_safety.sh
+bash scripts/diagnose_502.sh
+```

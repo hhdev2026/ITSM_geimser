@@ -226,6 +226,9 @@ Group.where(active: true).find_each do |active_group|
   active_group.update!(signature_id: support_signature.id, updated_by_id: 1)
 end
 
+load File.expand_path('geimser_translations_es.rb', __dir__)
+geimser_apply_spanish_translations
+
 Setting.set('system_init_done', true)
 Rails.cache.clear if defined?(Rails)
 

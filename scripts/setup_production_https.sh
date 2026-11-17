@@ -170,6 +170,8 @@ certbot --nginx \
   -d "$ITSM_HOST" \
   -d "$MESH_HOST"
 
+ITSM_HOST="$ITSM_HOST" bash ./scripts/apply_nginx_error_page.sh
+
 docker-compose restart meshcentral
 docker-compose run --rm zammad-railsserver \
   bundle exec rails r /opt/zammad/contrib/geimser/configure_geimser.rb

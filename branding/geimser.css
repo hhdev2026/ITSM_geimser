@@ -3193,21 +3193,36 @@ body:has(.hero-unit) .hero-unit ~ hr {
 }
 
 #app.geimser-route-ticket .attributeBar {
-  background: #ffffff !important;
-  background-color: #ffffff !important;
-  border-top: 1px solid #dbe3ec !important;
+  background: var(--gx-panel) !important;
+  background-color: var(--gx-panel) !important;
+  border-top: 1px solid var(--gx-line) !important;
   bottom: 0 !important;
   box-shadow: 0 -8px 24px rgba(15, 23, 42, 0.12) !important;
-  color: #334155 !important;
+  color: var(--gx-text-2) !important;
   min-height: 64px !important;
   position: sticky !important;
   z-index: 120 !important;
 }
 
+/* QA ITSM-10: el menu "Mantenerse en la pestaña" quedaba debajo del sidebar
+   del ticket (.tabsSidebar, z-index 300). Mientras esta abierto, la barra de
+   acciones sube por encima para que el menu se vea completo. */
+#app.geimser-route-ticket .attributeBar:has(.dropdown.open),
+#app.geimser-route-ticket .attributeBar:has(.dropup.open) {
+  z-index: 310 !important;
+}
+
+#app.geimser-route-ticket .attributeBar .dropdown--actions .dropdown-menu {
+  min-width: max-content !important;
+  max-height: calc(100vh - 140px) !important;
+  overflow-y: auto !important;
+  white-space: nowrap !important;
+}
+
 #app.geimser-route-ticket .attributeBar *,
 #app.geimser-route-ticket .attributeBar .btn {
-  color: #334155 !important;
-  -webkit-text-fill-color: #334155 !important;
+  color: var(--gx-text-2) !important;
+  -webkit-text-fill-color: var(--gx-text-2) !important;
 }
 
 #app.geimser-route-ticket .attributeBar .btn--primary,
@@ -6168,4 +6183,154 @@ html[data-theme="light"] .geimser-secrets-linkbox input {
   .geimser-secrets-card-head span {
     text-align: left;
   }
+}
+
+/* ═══ QA 2026-11 — Manual de revisión QA ITSM GEIMSER ═══════════════════════ */
+
+/* ITSM-02 / ITSM-13: la zona de pestañas abiertas (.tasks) y la fila de
+   usuario usan variables --menu-* de Zammad que apuntaban a
+   --background-tertiary (claro). Resultado: panel claro en modo oscuro y
+   texto claro sobre fondo claro. La nav es oscura en ambos temas, así que
+   las variables del menú se fijan a los tokens de la nav. */
+#app #navigation,
+#app .navigation {
+  --menu-background-primary: var(--gx-nav-bg);
+  --menu-background-primary-hover: var(--gx-nav-hover);
+  --menu-background-secondary: var(--gx-nav-bg);
+  --menu-close-tab-background: var(--gx-nav-bg-2);
+  --menu-text: var(--gx-nav-text);
+  --menu-icon: var(--gx-nav-text);
+  --nav-icon: var(--gx-nav-text);
+  background: var(--gx-nav-bg) !important;
+}
+
+#app .navigation .tasks,
+#app .navigation .tasks-navigation {
+  background: var(--gx-nav-bg) !important;
+  border-top: 1px solid var(--gx-nav-line) !important;
+}
+
+#app .navigation .tasks .nav-tab {
+  background: transparent !important;
+  border-bottom: 1px solid var(--gx-nav-line) !important;
+  color: var(--gx-nav-text) !important;
+}
+
+#app .navigation .tasks .nav-tab *,
+#app .navigation .tasks .nav-tab .nav-tab-name {
+  color: inherit !important;
+  -webkit-text-fill-color: currentColor !important;
+}
+
+#app .navigation .tasks .nav-tab .nav-tab-icon .icon {
+  fill: currentColor !important;
+}
+
+#app .navigation .tasks .nav-tab:not(.is-active):hover {
+  background: var(--gx-nav-hover) !important;
+  color: var(--gx-nav-text-strong) !important;
+}
+
+#app .navigation .tasks .nav-tab.is-active {
+  background: var(--gx-nav-active) !important;
+  box-shadow: inset 3px 0 0 var(--gx-accent) !important;
+  color: var(--gx-nav-text-strong) !important;
+}
+
+/* Pestaña inactiva (p. ej. "No autorizado"): se distingue por tachado e
+   icono, no solo por un color más tenue. */
+#app .navigation .tasks .nav-tab-name.is-inactive {
+  color: var(--gx-nav-text) !important;
+  opacity: 0.85 !important;
+  text-decoration: line-through !important;
+}
+
+#app .navigation .user-menu,
+#app .navigation .user-menu > li {
+  background: var(--gx-nav-bg-2) !important;
+}
+
+#app .navigation .user-menu > li > a,
+#app .navigation .user-menu > li > .list-button {
+  color: var(--gx-nav-text) !important;
+}
+
+/* ITSM-03: acceso a notificaciones (logo junto a la búsqueda) identificable
+   con teclado y con indicador visible al pasar el cursor. */
+#app .navigation .logo.js-toggleNotifications {
+  border-radius: var(--gx-radius-sm) !important;
+  cursor: pointer !important;
+}
+
+#app .navigation .logo.js-toggleNotifications:hover {
+  background: var(--gx-nav-hover) !important;
+}
+
+#app .navigation .logo.js-toggleNotifications:focus-visible {
+  box-shadow: var(--gx-focus-ring) !important;
+  outline: none !important;
+}
+
+/* ITSM-08: lista desplegable de Etiquetas. Zammad la pinta con
+   --background-tertiary y texto invertido (blanco sobre claro con el tema
+   Geimser) y sin límite útil de altura. Se acota la altura con scroll interno
+   para que no tape Cancelar/Crear. */
+.ui-autocomplete.ui-menu,
+.ui-autocomplete.ui-widget-content {
+  background: var(--gx-panel) !important;
+  border: 1px solid var(--gx-line-strong) !important;
+  border-radius: var(--gx-radius-sm) !important;
+  box-shadow: var(--gx-shadow-md) !important;
+  color: var(--gx-text) !important;
+  max-height: min(240px, 40vh) !important;
+  overflow-x: hidden !important;
+  overflow-y: auto !important;
+  overscroll-behavior: contain !important;
+}
+
+.ui-autocomplete.ui-menu .ui-menu-item,
+.ui-autocomplete.ui-menu .ui-menu-item * {
+  color: var(--gx-text) !important;
+  -webkit-text-fill-color: currentColor !important;
+}
+
+.ui-autocomplete.ui-menu .ui-menu-item:hover,
+.ui-autocomplete.ui-menu .ui-menu-item.ui-state-focus,
+.ui-autocomplete.ui-menu .ui-menu-item .ui-state-active,
+.ui-autocomplete.ui-menu .ui-menu-item .ui-state-focus {
+  background: var(--gx-brand-soft) !important;
+  color: var(--gx-brand-strong) !important;
+}
+
+/* ITSM-04 / ITSM-05 / ITSM-06: ayudas bajo el título de páginas de ajustes. */
+#app .geimser-setting-hint {
+  background: var(--gx-brand-soft) !important;
+  border: 1px solid var(--gx-brand-soft-2) !important;
+  border-left: 4px solid var(--gx-brand) !important;
+  border-radius: var(--gx-radius-sm) !important;
+  color: var(--gx-text-2) !important;
+  font-size: 13.5px !important;
+  line-height: 1.5 !important;
+  margin: 12px 0 18px !important;
+  max-width: 880px !important;
+  padding: 12px 16px !important;
+}
+
+#app .geimser-setting-hint strong {
+  color: var(--gx-text) !important;
+  display: block !important;
+  font-weight: 700 !important;
+  margin-bottom: 4px !important;
+}
+
+#app .geimser-setting-hint ul {
+  margin: 6px 0 0 !important;
+  padding-left: 18px !important;
+}
+
+#app .geimser-native-cmdb-assets-note {
+  color: var(--gx-text-3) !important;
+  display: block !important;
+  font-size: 12.5px !important;
+  margin-top: 4px !important;
 }
