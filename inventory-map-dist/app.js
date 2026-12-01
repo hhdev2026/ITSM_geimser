@@ -611,7 +611,9 @@ async function sendPowerAction(button) {
     });
     const payload = await response.json().catch(() => ({}));
     if (!response.ok || !payload.ok) {
-      throw new Error(payload.error || payload.message || `HTTP ${response.status}`);
+      const failure = new Error(payload.error || payload.message || `HTTP ${response.status}`);
+      failure.status = response.status;
+      throw failure;
     }
     state.status = payload.message || "Solicitud enviada.";
     await loadOptions();
@@ -620,6 +622,12 @@ async function sendPowerAction(button) {
     window.alert(error.message || "No se pudo ejecutar la accion.");
     button.disabled = false;
     button.textContent = originalText;
+    // 409: el agente no esta conectado y el servidor ya marco el equipo como
+    // offline; se recarga para mostrar el estado real (boton Despertar).
+    if (error.status === 409) {
+      await loadOptions();
+      render();
+    }
   }
 }
 

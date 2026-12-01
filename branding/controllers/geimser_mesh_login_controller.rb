@@ -465,7 +465,7 @@ class GeimserMeshLoginController < ApplicationController
     ].find { |path| path.present? && File.file?(path) }
     return if meshctrl_path.blank?
 
-    node_id = asset.mesh_node_id.to_s.split('/', 3).last
+    node_id = GeimserMeshCmdb.meshctrl_node_id(asset.mesh_node_id)
     return if node_id.blank?
 
     command = [
@@ -489,6 +489,27 @@ class GeimserMeshLoginController < ApplicationController
       }
     end
 
+    # MeshCentral responde "ok" a poweraction aunque el agente no este
+    # conectado y descarta la orden en silencio. Antes de apagar se confirma la
+    # conexion real del agente para no informar un apagado que no ocurrira.
+    if flag == '--off'
+      agent_state = mesh_agent_connection_state(command, node_id)
+      if agent_state == :disconnected
+        asset.update_columns(status: 'offline') if asset.respond_to?(:update_columns) && asset.status == 'online'
+        return {
+          ok: false,
+          error: 'El agente MeshCentral de este equipo no esta conectado. MeshCentral no puede apagarlo; si el equipo sigue encendido, revise el agente o su red.',
+          status: :conflict,
+        }
+      elsif agent_state == :missing
+        return {
+          ok: false,
+          error: 'El equipo ya no existe en MeshCentral. Actualice el inventario.',
+          status: :not_found,
+        }
+      end
+    end
+
     command += ['devicepower', flag, '--id', node_id]
 
     stdout = ''
@@ -499,10 +520,15 @@ class GeimserMeshLoginController < ApplicationController
     end
 
     ok = process_status.success? && [stdout, stderr].join("\n").downcase.include?('ok')
+    success_message = if flag == '--off'
+                        'Orden de apagado entregada al agente. El equipo se apagara en unos segundos.'
+                      else
+                        'Solicitud enviada a MeshCentral.'
+                      end
     {
       ok: ok,
       action: flag == '--wake' ? 'wake' : 'shutdown',
-      message: ok ? 'Solicitud enviada a MeshCentral.' : 'MeshCtrl no confirmo la accion.',
+      message: ok ? success_message : 'MeshCtrl no confirmo la accion.',
       output: [stdout, stderr].join("\n").strip.truncate(500),
       status: ok ? :ok : :bad_gateway,
     }
@@ -510,6 +536,30 @@ class GeimserMeshLoginController < ApplicationController
     { ok: false, error: 'MeshCtrl no respondio a tiempo.', status: :gateway_timeout }
   rescue StandardError => e
     { ok: false, error: "No se pudo ejecutar MeshCtrl: #{e.message}", status: :bad_gateway }
+  end
+
+  # Devuelve :connected, :disconnected, :missing o nil (no se pudo verificar).
+  # Usa el listado en texto: el JSON de meshctrl se corta en 64 KB por pipe.
+  def mesh_agent_connection_state(base_command, node_id)
+    short_id = node_id.to_s.split('/', 3).last.to_s
+    return if short_id.blank?
+
+    stdout, _stderr, process_status = Timeout.timeout(15) do
+      Open3.capture3(*(base_command + ['listdevices']))
+    end
+    return if !process_status.success? || stdout.blank?
+
+    rows = stdout.each_line.filter_map do |line|
+      line.match(/\A"([^"]+)",\s*".*",\s*\d+,\s*(\d+),\s*\d+\s*\z/)
+    end
+    return if rows.empty?
+
+    row = rows.find { |match| match[1].split('/').last == short_id }
+    return :missing if row.nil?
+
+    row[2].to_i.positive? ? :connected : :disconnected
+  rescue Timeout::Error, StandardError
+    nil
   end
 
   def meshctrl_url

@@ -369,11 +369,21 @@ class GeimserMeshCmdb
       'wss://remoto.geimser.cl'
     end
 
+    # MeshCtrl envia el --id tal cual a MeshCentral. Se conserva el NodeID
+    # completo (node/<dominio>/<id>) para no depender de que el servidor lo
+    # complete ni del dominio por defecto.
+    def meshctrl_node_id(raw_node_id)
+      value = raw_node_id.to_s.strip
+      return if value.blank?
+
+      value.start_with?('node/') ? value : "node//#{value}"
+    end
+
     def live_network_for(record)
       command = [ENV.fetch('GEIMSER_MESHCTRL_NODE', 'node'), meshctrl_path, '--url', meshctrl_url,
                  '--loginuser', ENV.fetch('MESH_LOGIN_USER', 'admin')]
       command += ENV['MESH_LOGIN_PASS'].present? ? ['--loginpass', ENV['MESH_LOGIN_PASS']] : ['--loginkey', ENV['MESH_LOGIN_KEY']]
-      command += ['deviceinfo', '--id', record.mesh_node_id.to_s.split('/', 3).last, '--json']
+      command += ['deviceinfo', '--id', meshctrl_node_id(record.mesh_node_id), '--json']
 
       stdout, = Timeout.timeout(12) { Open3.capture3(*command) }
       payload = JSON.parse(stdout)
