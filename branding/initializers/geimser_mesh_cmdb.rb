@@ -47,6 +47,7 @@ class GeimserMeshCmdb
       end
 
       reconcile_replaced_agent_assignments!
+      assign_seats_from_asset_names!
 
       RemoteAsset.order(Arel.sql("CASE WHEN status = 'online' THEN 0 ELSE 1 END"), :group_name, :name).to_a
     end
@@ -206,6 +207,59 @@ class GeimserMeshCmdb
           GeimserInventoryWorkspace.where(asset_id: stale.id).update_all(asset_id: current.id, updated_at: now)
         end
       end
+    end
+
+    # Seats that exist on the inventory map plan (inventory-map-dist/app.js).
+    SEAT_NUMBERS_BY_ROOM = {
+      'KREA'      => (1..12),
+      'HUERFANOS' => (1..8),
+      'MERCED'    => (1..32),
+    }.freeze
+    SEAT_NAME_PATTERN = /\A(KREA|HUERFANOS|MERCED)[-_ ]?(?:P0*(\d{1,2})|(RECEPCION))\z/i
+
+    # A PC named after its seat (for example KREA-P3, KREA_P03 or
+    # KREA-RECEPCION, as computer name or Mesh display name) is placed on that
+    # seat automatically. The name is the source of truth: it replaces a
+    # different PC assigned by hand and is removed from any other seat. The
+    # seat's user is kept.
+    def seat_code_for_asset(record)
+      [record.name, record.hostname].compact_blank.each do |value|
+        match = SEAT_NAME_PATTERN.match(value.to_s.strip)
+        next if match.nil?
+
+        room = match[1].upcase
+        return "#{room}-RECEPCION" if match[3].present? && room == 'KREA'
+        next if match[3].present?
+
+        number = match[2].to_i
+        return "#{room}-P#{number}" if SEAT_NUMBERS_BY_ROOM.fetch(room).cover?(number)
+      end
+      nil
+    end
+
+    def assign_seats_from_asset_names!
+      return unless defined?(GeimserInventoryWorkspace)
+      return unless ActiveRecord::Base.connection.table_exists?(GeimserInventoryWorkspace.table_name)
+
+      candidates = RemoteAsset.all.to_a.group_by { |record| seat_code_for_asset(record) }
+      candidates.delete(nil)
+      return if candidates.empty?
+
+      now = Time.now.utc
+      candidates.each do |code, assets|
+        # After an agent reinstall both nodes share the name: prefer the one
+        # that is online, then the one seen most recently.
+        asset = assets.max_by { |record| [record.status == 'online' ? 1 : 0, record.last_seen_at || Time.at(0)] }
+
+        workspace = GeimserInventoryWorkspace.find_or_initialize_by(code: code)
+        next if workspace.persisted? && workspace.asset_id == asset.id
+
+        GeimserInventoryWorkspace.where(asset_id: asset.id).where.not(code: code).update_all(asset_id: nil, updated_at: now)
+        workspace.update!(asset_id: asset.id)
+        Rails.logger.info("Geimser inventory: #{asset.name} asignado al puesto #{code} por nombre")
+      end
+    rescue StandardError => error
+      Rails.logger.warn("Geimser inventory seat auto-assignment skipped: #{error.class}: #{error.message}")
     end
 
     def ensure_table
