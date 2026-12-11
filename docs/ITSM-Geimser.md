@@ -52,7 +52,7 @@ Estos campos permiten asociar un ticket con el equipo o sesion remota correspond
 
 ## RBAC operativo
 
-Solo el rol con permiso `admin` puede ver y usar CMDB ITSM, Mapa Interactivo, Secretos Seguros, Toma Remota y administracion. Los roles `Agent`, `Client`, `Cliente`, `Customer` y cualquier rol sin permiso `admin` quedan limitados al flujo de tickets segun los permisos nativos de Zammad.
+Solo el rol con permiso `admin` puede ver y usar CMDB ITSM, Mapa Interactivo, Secretos Seguros, Monitor de correo (ver `docs/mail-monitor.md`), Toma Remota y administracion. Los roles `Agent`, `Client`, `Cliente`, `Customer` y cualquier rol sin permiso `admin` quedan limitados al flujo de tickets segun los permisos nativos de Zammad.
 
 La restriccion se aplica en dos capas:
 
