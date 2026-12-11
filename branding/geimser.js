@@ -4046,10 +4046,14 @@
       var bad = d.n ? Math.round(d.no_llegaron / d.n * 1000) / 10 : 0;
       var warn = d.n ? Math.round(d.en_reintento / d.n * 1000) / 10 : 0;
       var title = shortDay(d.dia) + ": " + d.n + " enviados, " + d.no_llegaron + " no llegaron, " + d.en_reintento + " en reintento";
-      if (!d.n) return '<div class="geimser-mail-bar is-empty" style="height:3%" title="' + esc(shortDay(d.dia) + ": sin envíos") + '"></div>';
-      return '<div class="geimser-mail-bar" style="height:' + height + '%" title="' + esc(title) + '"><i style="height:' + bad + '%"></i><u style="height:' + warn + '%"></u></div>';
+      // Sin atributos style: la CSP del ITSM los bloquea. Las alturas se aplican abajo por CSSOM.
+      if (!d.n) return '<div class="geimser-mail-bar is-empty" data-h="3" title="' + esc(shortDay(d.dia) + ": sin envíos") + '"></div>';
+      return '<div class="geimser-mail-bar" data-h="' + height + '" title="' + esc(title) + '"><i data-h="' + bad + '"></i><u data-h="' + warn + '"></u></div>';
     }).join("") + "</div>" +
       '<div class="geimser-mail-bars-axis"><span>' + esc(shortDay(days[0].dia)) + "</span><span>" + esc(shortDay(days[days.length - 1].dia)) + "</span></div>";
+    target.querySelectorAll("[data-h]").forEach(function (el) {
+      el.style.height = el.getAttribute("data-h") + "%";
+    });
   }
 
   function renderAccounts(container, data) {
