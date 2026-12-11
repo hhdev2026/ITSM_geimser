@@ -419,7 +419,7 @@
       existing.setAttribute("aria-label", "Accesos internos Geimser ITSM");
     }
 
-    if (!existing.querySelector('[data-geimser-shortcut="secrets"]')) {
+    if (!existing.querySelector('[data-geimser-shortcut="mail"]')) {
       existing.innerHTML = [
         '<a class="geimser-sidebar-shortcut" data-geimser-shortcut="cmdb" href="#system/integration/idoit">',
         '  <span class="geimser-sidebar-shortcut-icon geimser-sidebar-shortcut-icon-cmdb" aria-hidden="true"></span>',
@@ -436,6 +436,10 @@
         '<a class="geimser-sidebar-shortcut" data-geimser-shortcut="secrets" href="#secure-secrets">',
         '  <span class="geimser-sidebar-shortcut-icon" aria-hidden="true" style="display:inline-flex; align-items:center; justify-content:center;"><svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.68 0C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z"/><path d="M9 12h6"/><path d="M12 9v6"/></svg></span>',
         '  <span>Secretos Seguros</span>',
+        '</a>',
+        '<a class="geimser-sidebar-shortcut" data-geimser-shortcut="mail" href="#mail-monitor">',
+        '  <span class="geimser-sidebar-shortcut-icon" aria-hidden="true" style="display:inline-flex; align-items:center; justify-content:center;"><svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="4" width="20" height="16" rx="2"/><path d="m22 7-8.97 5.7a1.94 1.94 0 0 1-2.06 0L2 7"/></svg></span>',
+        '  <span>Monitor de correo</span>',
         '</a>',
         '<button class="geimser-sidebar-shortcut" data-geimser-shortcut="remote" type="button">',
         '  <span class="geimser-sidebar-shortcut-icon geimser-sidebar-shortcut-icon-remote" aria-hidden="true"></span>',
@@ -506,6 +510,7 @@
     var isMap = hash === "#inventory-map";
     var isAssistantDashboard = hash === "#assistant-dashboard";
     var isSecrets = hash === "#secure-secrets";
+    var isMailMonitor = hash === "#mail-monitor";
     app.classList.toggle("geimser-route-profile", isProfile || hasActivityFlow || hasProfileDetail);
     app.classList.toggle("geimser-route-ticket-create", isTicketCreate);
     app.classList.toggle("geimser-route-ticket", isTicket);
@@ -513,6 +518,7 @@
     app.classList.toggle("geimser-route-map", isMap);
     app.classList.toggle("geimser-route-assistant-dashboard", isAssistantDashboard);
     app.classList.toggle("geimser-route-secrets", isSecrets);
+    app.classList.toggle("geimser-route-mail-monitor", isMailMonitor);
     app.classList.toggle("geimser-route-native", isProfile || hasActivityFlow || hasProfileDetail || isTicketCreate);
     app.classList.toggle("geimser-route-activity-flow", hasActivityFlow);
   }
@@ -547,8 +553,8 @@
   function hideAgentRestrictedNavigation() {
     if (!geimserAccessKnown() || geimserModuleAccess()) return;
 
-    var restrictedHref = /#(?:inventory-map|secure-secrets|system|manage|admin|core_workflow|text_module|template|report|calendar|channel|security|maintenance|monitoring)/i;
-    var restrictedText = /\b(Mapa Interactivo|Secretos Seguros|Toma remota|CMDB ITSM|Configuraci[oó]n|Herramientas|Administraci[oó]n|Usuarios|Roles|Grupos|Organizaciones|Canales|Sistema|Reportes)\b/i;
+    var restrictedHref = /#(?:inventory-map|secure-secrets|mail-monitor|system|manage|admin|core_workflow|text_module|template|report|calendar|channel|security|maintenance|monitoring)/i;
+    var restrictedText = /\b(Mapa Interactivo|Secretos Seguros|Monitor de correo|Toma remota|CMDB ITSM|Configuraci[oó]n|Herramientas|Administraci[oó]n|Usuarios|Roles|Grupos|Organizaciones|Canales|Sistema|Reportes)\b/i;
 
     Array.from(document.querySelectorAll("#app a[href], #app button, #app [role='button']")).forEach(function (item) {
       if (!isInsideNavigation(item)) return;
@@ -3805,4 +3811,448 @@
   setInterval(handleSecretsRoute, 500);
 })();
 
+/* --- Monitor de correo (datos de monitor.geimser.cl vía /api/mail-monitor) --- */
+(function () {
+  var ROUTE = "#mail-monitor";
+  var REFRESH_MS = 5 * 60 * 1000;
+  var state = {
+    filters: null,
+    loading: false,
+    loadedAt: 0,
+    data: null
+  };
 
+  function moduleAccessAllowed() {
+    if (!window.GeimserAccess || !window.GeimserAccess.known || !window.GeimserAccess.known()) return null;
+    return window.GeimserAccess.moduleAccess && window.GeimserAccess.moduleAccess();
+  }
+
+  function csrfToken() {
+    var meta = document.querySelector("meta[name='csrf-token']");
+    return meta ? meta.getAttribute("content") : "";
+  }
+
+  function esc(value) {
+    return String(value == null ? "" : value).replace(/[&<>"']/g, function (char) {
+      return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#039;" }[char];
+    });
+  }
+
+  function num(value) {
+    return Number(value || 0).toLocaleString("es-CL");
+  }
+
+  function pct(part, total) {
+    if (!total) return "0";
+    return (Math.round(part * 1000 / total) / 10).toLocaleString("es-CL");
+  }
+
+  function isoDay(date) {
+    var d = new Date(date.getTime() - date.getTimezoneOffset() * 60000);
+    return d.toISOString().slice(0, 10);
+  }
+
+  function shortDay(day) {
+    var parts = String(day || "").split("-");
+    return parts.length === 3 ? parts[2] + "-" + parts[1] : day;
+  }
+
+  function formatDateTime(value) {
+    if (!value) return "-";
+    var date = new Date(value);
+    if (isNaN(date.getTime())) return value;
+    return date.toLocaleString("es-CL", { day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit" });
+  }
+
+  function defaultFilters() {
+    var today = new Date();
+    var from = new Date(today.getTime() - 7 * 86400000);
+    return { desde: isoDay(from), hasta: isoDay(today), dir: "enviado", estado: "", causa: "", remitente: "", q: "", p: 1 };
+  }
+
+  function queryString(filters) {
+    var params = new URLSearchParams();
+    Object.keys(filters).forEach(function (key) {
+      var value = filters[key];
+      if (value !== "" && value != null) params.set(key, value);
+    });
+    return params.toString();
+  }
+
+  function requestJson(url, options) {
+    var request = Object.assign({ credentials: "include", cache: "no-store", headers: {} }, options || {});
+    request.headers = Object.assign({ "Accept": "application/json" }, request.headers || {});
+    var token = csrfToken();
+    if (token) request.headers["X-CSRF-Token"] = token;
+    return fetch(url, request).then(function (response) {
+      return response.json().catch(function () { return {}; }).then(function (payload) {
+        if (!response.ok) throw new Error(payload.error || payload.message || ("HTTP " + response.status));
+        return payload;
+      });
+    });
+  }
+
+  function pageTemplate() {
+    return [
+      '<div class="geimser-mail-page">',
+      '  <header class="geimser-mail-header">',
+      '    <div>',
+      '      <span class="geimser-mail-kicker">Correo</span>',
+      '      <h1>Monitor de correo</h1>',
+      '      <p class="geimser-mail-meta" data-role="meta">Cargando…</p>',
+      '    </div>',
+      '    <div class="geimser-mail-actions">',
+      '      <button type="button" class="geimser-mail-primary" data-action="sync">Sincronizar ahora</button>',
+      '      <a class="geimser-mail-secondary" data-action="export" href="#">Exportar CSV</a>',
+      '      <a class="geimser-mail-secondary" href="#dashboard">Cerrar</a>',
+      '    </div>',
+      '  </header>',
+      '  <p class="geimser-mail-message" role="status" data-role="message"></p>',
+      '  <form class="geimser-mail-card geimser-mail-filters" autocomplete="off">',
+      '    <label>Desde<input type="date" name="desde"></label>',
+      '    <label>Hasta<input type="date" name="hasta"></label>',
+      '    <label>Tipo<select name="dir"><option value="enviado">Enviados por cuentas propias</option><option value="recibido">Entrantes (incl. spam bloqueado)</option><option value="todos">Todos</option></select></label>',
+      '    <label>Cuenta<select name="remitente"><option value="">Todas</option></select></label>',
+      '    <label class="is-grow">Buscar<input type="search" name="q" placeholder="Destinatario, dominio o texto del error"></label>',
+      '    <button type="submit" class="geimser-mail-primary">Filtrar</button>',
+      '  </form>',
+      '  <div class="geimser-mail-kpis" data-role="kpis"></div>',
+      '  <section class="geimser-mail-card geimser-mail-section">',
+      '    <div class="geimser-mail-card-head"><h2>¿Por qué no llegaron?</h2><span>Agrupado por causa · rojo: no se entregará · naranja: el servidor sigue reintentando</span></div>',
+      '    <div data-role="causes"></div>',
+      '  </section>',
+      '  <div class="geimser-mail-grid2">',
+      '    <section class="geimser-mail-card geimser-mail-section">',
+      '      <div class="geimser-mail-card-head"><h2>Envíos por día</h2><span class="geimser-mail-legend"><i class="is-ok"></i>Entregados <i class="is-warn"></i>En reintento <i class="is-bad"></i>No llegaron</span></div>',
+      '      <div data-role="days"></div>',
+      '    </section>',
+      '    <section class="geimser-mail-card geimser-mail-section">',
+      '      <div class="geimser-mail-card-head"><h2>Cuentas</h2><span>Ordenadas por correos que no llegaron</span></div>',
+      '      <div data-role="accounts"></div>',
+      '    </section>',
+      '  </div>',
+      '  <section class="geimser-mail-card geimser-mail-section" data-role="list-section">',
+      '    <div class="geimser-mail-card-head"><h2>Detalle</h2><span data-role="cause-chip"></span></div>',
+      '    <nav class="geimser-mail-seg" data-role="tabs" aria-label="Filtrar por estado"></nav>',
+      '    <div class="geimser-mail-table-wrap"><table class="geimser-mail-table"><thead><tr><th>Fecha</th><th>Cuenta</th><th>Destinatario</th><th>Estado</th><th>Motivo</th><th class="is-num">KB</th></tr></thead><tbody data-role="rows"><tr><td colspan="6">Cargando…</td></tr></tbody></table></div>',
+      '    <div class="geimser-mail-pager" data-role="pager"></div>',
+      '  </section>',
+      '</div>'
+    ].join("");
+  }
+
+  var STATUS = {
+    success: ["Entregado", "is-ok"],
+    failure: ["No llegó", "is-bad"],
+    rejected: ["Rechazado", "is-bad"],
+    defer: ["En reintento", "is-warn"],
+    inprogress: ["En progreso", "is-info"]
+  };
+
+  function setMessage(container, text, kind) {
+    var message = container.querySelector('[data-role="message"]');
+    message.textContent = text || "";
+    message.classList.toggle("is-error", kind === "error");
+    message.classList.toggle("is-ok", kind === "ok");
+  }
+
+  function syncFormFromFilters(container) {
+    var form = container.querySelector(".geimser-mail-filters");
+    ["desde", "hasta", "dir", "q"].forEach(function (name) {
+      form.elements[name].value = state.filters[name] || "";
+    });
+  }
+
+  function renderMeta(container, data) {
+    var meta = container.querySelector('[data-role="meta"]');
+    var sync = data.sincronizacion;
+    var parts = [];
+    parts.push((data.dominios || []).join(", ") || "Cuentas propias");
+    if (sync) {
+      parts.push((sync.ok ? "Sincronizado " : "Última sincronización con error ") + formatDateTime(sync.fecha) + (sync.ok ? "" : ": " + (sync.error || "")));
+    } else {
+      parts.push("Nunca sincronizado");
+    }
+    parts.push(num(data.registros) + " registros" + (data.historial_desde ? " desde " + data.historial_desde.split("-").reverse().join("-") : ""));
+    meta.textContent = parts.join(" · ");
+    meta.classList.toggle("is-error", Boolean(sync && !sync.ok));
+  }
+
+  function renderAccountsSelect(container, data) {
+    var select = container.querySelector(".geimser-mail-filters select[name='remitente']");
+    var current = state.filters.remitente || "";
+    var options = ['<option value="">Todas</option>'].concat((data.remitentes || []).map(function (account) {
+      return '<option value="' + esc(account) + '"' + (account === current ? " selected" : "") + ">" + esc(account) + "</option>";
+    }));
+    if (current && (data.remitentes || []).indexOf(current) === -1) {
+      options.push('<option value="' + esc(current) + '" selected>' + esc(current) + "</option>");
+    }
+    select.innerHTML = options.join("");
+  }
+
+  function renderKpis(container, data) {
+    var k = data.kpis || {};
+    var cards = [
+      { estado: "nollegaron", cls: "is-bad", label: "No llegaron", value: k.no_llegaron, sub: pct(k.no_llegaron, k.total) + "% de los envíos" },
+      { estado: "defer", cls: "is-warn", label: "En reintento", value: k.en_reintento, sub: "Aún pueden llegar" },
+      { estado: "success", cls: "is-ok", label: "Entregados", value: k.entregados, sub: pct(k.entregados, k.total) + "% de los envíos" },
+      { estado: "", cls: "", label: "Total", value: k.total, sub: shortDay(state.filters.desde) + " al " + shortDay(state.filters.hasta) }
+    ];
+    container.querySelector('[data-role="kpis"]').innerHTML = cards.map(function (card) {
+      var active = state.filters.estado === card.estado && !state.filters.causa;
+      return '<button type="button" class="geimser-mail-card geimser-mail-kpi ' + card.cls + (active ? " is-active" : "") + '" data-estado="' + card.estado + '">' +
+        '<span class="geimser-mail-kpi-label">' + esc(card.label) + "</span>" +
+        '<strong class="geimser-mail-kpi-value">' + num(card.value) + "</strong>" +
+        '<span class="geimser-mail-kpi-sub">' + esc(card.sub) + "</span></button>";
+    }).join("");
+  }
+
+  function renderCauses(container, data) {
+    var target = container.querySelector('[data-role="causes"]');
+    var causes = data.causas || [];
+    if (!causes.length) {
+      target.innerHTML = '<div class="geimser-mail-ok">Todos los correos del período se entregaron.</div>';
+      return;
+    }
+    target.innerHTML = '<div class="geimser-mail-causes">' + causes.map(function (cause) {
+      var onlyRetry = !cause.no_llegaron;
+      var who = (cause.destinatarios || []).map(function (d) {
+        return esc(d.correo) + (d.n > 1 ? " (" + d.n + ")" : "");
+      }).join(" · ") + (cause.otros_destinatarios ? " · y " + cause.otros_destinatarios + " más" : "");
+      return '<article class="geimser-mail-cause' + (onlyRetry ? " is-retry" : "") + (state.filters.causa === cause.clave ? " is-active" : "") + '">' +
+        '<div class="geimser-mail-cause-head"><strong>' + esc(cause.titulo) + "</strong><span>" + num(cause.n) + "</span></div>" +
+        '<div class="geimser-mail-pills">' +
+        (cause.no_llegaron ? '<span class="geimser-mail-pill is-bad">' + num(cause.no_llegaron) + " no llegaron</span>" : "") +
+        (cause.en_reintento ? '<span class="geimser-mail-pill is-warn">' + num(cause.en_reintento) + " en reintento</span>" : "") +
+        "</div>" +
+        "<p>" + esc(cause.explicacion) + "</p>" +
+        '<p class="geimser-mail-todo"><b>Qué hacer:</b> ' + esc(cause.accion) + "</p>" +
+        '<p class="geimser-mail-who">' + who + "</p>" +
+        '<button type="button" class="geimser-mail-link" data-causa="' + esc(cause.clave) + '">Ver estos correos →</button>' +
+        "</article>";
+    }).join("") + "</div>";
+  }
+
+  function renderDays(container, data) {
+    var target = container.querySelector('[data-role="days"]');
+    var days = data.dias || [];
+    if (!days.length) {
+      target.innerHTML = '<div class="geimser-mail-empty">Sin envíos en el período.</div>';
+      return;
+    }
+    var max = Math.max.apply(null, days.map(function (d) { return d.n; }).concat([1]));
+    target.innerHTML = '<div class="geimser-mail-bars">' + days.map(function (d) {
+      var height = Math.max(3, Math.round(d.n / max * 100));
+      var bad = d.n ? Math.round(d.no_llegaron / d.n * 1000) / 10 : 0;
+      var warn = d.n ? Math.round(d.en_reintento / d.n * 1000) / 10 : 0;
+      var title = shortDay(d.dia) + ": " + d.n + " enviados, " + d.no_llegaron + " no llegaron, " + d.en_reintento + " en reintento";
+      if (!d.n) return '<div class="geimser-mail-bar is-empty" style="height:3%" title="' + esc(shortDay(d.dia) + ": sin envíos") + '"></div>';
+      return '<div class="geimser-mail-bar" style="height:' + height + '%" title="' + esc(title) + '"><i style="height:' + bad + '%"></i><u style="height:' + warn + '%"></u></div>';
+    }).join("") + "</div>" +
+      '<div class="geimser-mail-bars-axis"><span>' + esc(shortDay(days[0].dia)) + "</span><span>" + esc(shortDay(days[days.length - 1].dia)) + "</span></div>";
+  }
+
+  function renderAccounts(container, data) {
+    var target = container.querySelector('[data-role="accounts"]');
+    var accounts = data.cuentas || [];
+    if (!accounts.length) {
+      target.innerHTML = '<div class="geimser-mail-empty">Sin cuentas en el período.</div>';
+      return;
+    }
+    target.innerHTML = '<table class="geimser-mail-mini">' + accounts.map(function (a) {
+      return "<tr><td><button type=\"button\" class=\"geimser-mail-link\" data-remitente=\"" + esc(a.cuenta) + "\">" + esc(a.cuenta || "(sin remitente)") + "</button></td>" +
+        '<td class="is-num">' + num(a.n) + "</td>" +
+        '<td class="is-num">' + (a.no_llegaron ? '<span class="geimser-mail-pill is-bad">' + num(a.no_llegaron) + "</span>" : "") + "</td></tr>";
+    }).join("") + "</table>";
+  }
+
+  function renderList(container, data) {
+    var k = data.kpis || {};
+    var tabs = [
+      ["", "Todos", k.total, ""],
+      ["nollegaron", "No llegaron", k.no_llegaron, "is-bad"],
+      ["defer", "En reintento", k.en_reintento, "is-warn"],
+      ["success", "Entregados", k.entregados, ""]
+    ];
+    container.querySelector('[data-role="tabs"]').innerHTML = tabs.map(function (tab) {
+      var active = state.filters.estado === tab[0];
+      return '<button type="button" class="' + tab[3] + (active ? " is-active" : "") + '" data-estado="' + tab[0] + '">' + esc(tab[1]) + "<span>" + num(tab[2]) + "</span></button>";
+    }).join("");
+
+    var chip = container.querySelector('[data-role="cause-chip"]');
+    if (state.filters.causa) {
+      var cause = (data.causas || []).filter(function (c) { return c.clave === state.filters.causa; })[0];
+      chip.innerHTML = '<button type="button" class="geimser-mail-chip" data-action="clear-cause">Causa: ' + esc(cause ? cause.titulo : state.filters.causa) + " ✕</button>";
+    } else if (state.filters.remitente) {
+      chip.innerHTML = '<button type="button" class="geimser-mail-chip" data-action="clear-account">Cuenta: ' + esc(state.filters.remitente) + " ✕</button>";
+    } else {
+      chip.textContent = num(data.total_filas) + " correos";
+    }
+
+    var rows = data.filas || [];
+    container.querySelector('[data-role="rows"]').innerHTML = rows.length ? rows.map(function (r) {
+      var status = STATUS[r.estado] || [r.estado, "is-info"];
+      var reason = r.tipo === "ok"
+        ? '<span class="geimser-mail-muted">Entregado' + (r.servidor_destino ? " a " + esc(r.servidor_destino.split(" ")[0]) : "") + "</span>"
+        : "<b>" + esc(r.motivo) + '</b><span class="geimser-mail-muted">' + esc(r.que_hacer) + "</span>" + (r.codigo_smtp ? '<code>SMTP ' + esc(r.codigo_smtp) + "</code>" : "");
+      var detail = '<details><summary>Respuesta del servidor</summary><pre>' + esc(r.respuesta || "—") +
+        "\n\nServidor destino: " + esc(r.servidor_destino || "—") + "\nOrigen: " + esc(r.origen || "—") + "</pre></details>";
+      return '<tr class="' + (status[1] === "is-bad" || status[1] === "is-warn" ? status[1] : "") + '">' +
+        '<td class="is-date">' + esc(formatDateTime(r.fecha)) + "</td>" +
+        '<td class="is-addr">' + esc(r.cuenta || "(sin remitente)") + "</td>" +
+        '<td class="is-addr"><b>' + esc(r.destinatario) + "</b></td>" +
+        '<td><span class="geimser-mail-pill ' + status[1] + '">' + esc(status[0]) + "</span></td>" +
+        '<td class="geimser-mail-why">' + reason + detail + "</td>" +
+        '<td class="is-num">' + num(r.kb) + "</td></tr>";
+    }).join("") : '<tr><td colspan="6" class="geimser-mail-empty">Sin resultados para estos filtros.</td></tr>';
+
+    var pager = container.querySelector('[data-role="pager"]');
+    pager.innerHTML = (data.pagina > 1 ? '<button type="button" class="geimser-mail-secondary" data-page="' + (data.pagina - 1) + '">← Anterior</button>' : "") +
+      "<span>Página " + num(data.pagina) + " de " + num(data.paginas) + " · " + num(data.total_filas) + " correos</span>" +
+      (data.pagina < data.paginas ? '<button type="button" class="geimser-mail-secondary" data-page="' + (data.pagina + 1) + '">Siguiente →</button>' : "");
+  }
+
+  function render(container, data) {
+    state.data = data;
+    renderMeta(container, data);
+    renderAccountsSelect(container, data);
+    renderKpis(container, data);
+    renderCauses(container, data);
+    renderDays(container, data);
+    renderAccounts(container, data);
+    renderList(container, data);
+    container.querySelector('[data-action="export"]').setAttribute("href", "/api/mail-monitor/export?" + queryString(Object.assign({}, state.filters, { p: "" })));
+  }
+
+  function load(container, options) {
+    if (state.loading) return Promise.resolve();
+    state.loading = true;
+    container.classList.add("is-loading");
+    return requestJson("/api/mail-monitor?" + queryString(state.filters)).then(function (data) {
+      state.loadedAt = Date.now();
+      if (!(options && options.keepMessage)) setMessage(container, "");
+      render(container, data);
+    }).catch(function (error) {
+      setMessage(container, error.message || "No fue posible cargar el monitor de correo.", "error");
+      if (!state.data) {
+        container.querySelector('[data-role="meta"]').textContent = "Sin conexión con el monitor de correo.";
+        container.querySelector('[data-role="rows"]').innerHTML = '<tr><td colspan="6" class="geimser-mail-empty">Sin datos.</td></tr>';
+      }
+    }).finally(function () {
+      state.loading = false;
+      container.classList.remove("is-loading");
+    });
+  }
+
+  function applyFilters(container, changes, scrollToList) {
+    Object.assign(state.filters, changes);
+    if (!("p" in changes)) state.filters.p = 1;
+    load(container).then(function () {
+      if (scrollToList) {
+        var list = container.querySelector('[data-role="list-section"]');
+        if (list) list.scrollIntoView({ behavior: "smooth", block: "start" });
+      }
+    });
+  }
+
+  function bindPage(container) {
+    var form = container.querySelector(".geimser-mail-filters");
+    syncFormFromFilters(container);
+
+    form.addEventListener("submit", function (event) {
+      event.preventDefault();
+      applyFilters(container, {
+        desde: form.elements.desde.value || state.filters.desde,
+        hasta: form.elements.hasta.value || state.filters.hasta,
+        dir: form.elements.dir.value,
+        remitente: form.elements.remitente.value,
+        q: form.elements.q.value.trim()
+      });
+    });
+
+    container.addEventListener("click", function (event) {
+      var target = event.target.closest("button, a");
+      if (!target || !container.contains(target)) return;
+
+      if (target.hasAttribute("data-estado")) {
+        applyFilters(container, { estado: target.getAttribute("data-estado"), causa: "" }, target.classList.contains("geimser-mail-kpi"));
+      } else if (target.hasAttribute("data-causa")) {
+        applyFilters(container, { causa: target.getAttribute("data-causa"), estado: "" }, true);
+      } else if (target.hasAttribute("data-remitente")) {
+        applyFilters(container, { remitente: target.getAttribute("data-remitente") }, true);
+      } else if (target.hasAttribute("data-page")) {
+        applyFilters(container, { p: Number(target.getAttribute("data-page")) }, true);
+      } else if (target.getAttribute("data-action") === "clear-cause") {
+        applyFilters(container, { causa: "" });
+      } else if (target.getAttribute("data-action") === "clear-account") {
+        form.elements.remitente.value = "";
+        applyFilters(container, { remitente: "" });
+      } else if (target.getAttribute("data-action") === "sync") {
+        target.disabled = true;
+        target.textContent = "Sincronizando…";
+        setMessage(container, "Consultando cPanel…");
+        requestJson("/api/mail-monitor/sync", { method: "POST" }).then(function (result) {
+          setMessage(container, "Sincronizado: " + num(result.recibidos) + " registros leídos de cPanel, " + num(result.nuevos) + " nuevos, " + num(result.actualizados) + " actualizados.", "ok");
+          return load(container, { keepMessage: true });
+        }).catch(function (error) {
+          setMessage(container, error.message || "No fue posible sincronizar.", "error");
+        }).finally(function () {
+          target.disabled = false;
+          target.textContent = "Sincronizar ahora";
+        });
+      }
+    });
+  }
+
+  function handleMailMonitorRoute() {
+    var isRoute = window.location.hash === ROUTE;
+    var container = document.getElementById("geimser-mail-container");
+
+    if (!isRoute) {
+      if (container) container.style.display = "none";
+      return;
+    }
+
+    var allowed = moduleAccessAllowed();
+    if (allowed === null) return;
+    if (!allowed) {
+      if (container) container.style.display = "none";
+      window.location.hash = "#ticket/view";
+      return;
+    }
+
+    if (!container) {
+      state.filters = defaultFilters();
+      container = document.createElement("div");
+      container.id = "geimser-mail-container";
+      container.className = "geimser-mail-container";
+      container.innerHTML = pageTemplate();
+      bindPage(container);
+    }
+
+    var mainEl = document.querySelector("#app .content.active") ||
+      document.querySelector("#app .content.horizontal") ||
+      document.querySelector("#app .main-content") ||
+      document.querySelector("#app .content") ||
+      document.getElementById("main");
+    if (!mainEl) return;
+
+    if (container.parentElement !== mainEl) {
+      mainEl.style.position = "relative";
+      mainEl.style.overflow = "hidden";
+      mainEl.appendChild(container);
+    }
+
+    container.style.display = "block";
+    var notFound = mainEl.querySelector(".notFound");
+    if (notFound) notFound.style.display = "none";
+
+    var stale = Date.now() - state.loadedAt > REFRESH_MS;
+    var busy = container.querySelector("details[open]") || (document.activeElement && container.contains(document.activeElement) && /INPUT|SELECT/.test(document.activeElement.tagName));
+    if ((!state.data || stale) && !busy && !document.hidden) load(container);
+  }
+
+  window.addEventListener("hashchange", handleMailMonitorRoute);
+  window.addEventListener("load", handleMailMonitorRoute);
+  setInterval(handleMailMonitorRoute, 500);
+})();
