@@ -6529,6 +6529,57 @@ html[data-theme="light"] .geimser-secrets-linkbox input {
   }
 }
 
+/* --- CMDB: filtro por estado --- */
+.geimser-cmdb-row[hidden],
+.geimser-cmdb-table[hidden],
+.geimser-cmdb-filter-empty[hidden] {
+  display: none;
+}
+
+.geimser-cmdb-filter {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+
+.geimser-cmdb-filter button {
+  min-height: 36px;
+  padding: 0 14px;
+  border: 1px solid var(--gx-line-strong);
+  border-radius: 8px;
+  background: var(--gx-panel-2);
+  color: var(--gx-text);
+  font-size: 13px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.geimser-cmdb-filter button span {
+  margin-left: 4px;
+  font-weight: 400;
+}
+
+.geimser-cmdb-filter button:hover {
+  border-color: var(--gx-brand);
+}
+
+#app .geimser-cmdb-filter button[aria-pressed="true"],
+#app .geimser-cmdb-filter button[aria-pressed="true"] span {
+  border-color: var(--gx-brand);
+  background: var(--gx-brand);
+  color: var(--gx-on-brand) !important;
+  -webkit-text-fill-color: var(--gx-on-brand) !important;
+}
+
+.geimser-cmdb-filter-empty {
+  margin: 0;
+  padding: 18px;
+  border: 1px solid var(--gx-line);
+  border-radius: 8px;
+  color: var(--gx-text-2);
+}
+
 /* --- Monitor de correo --- */
 #geimser-mail-container.geimser-mail-container {
   position: absolute;
