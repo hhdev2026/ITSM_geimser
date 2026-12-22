@@ -10,6 +10,8 @@ class GeimserMeshCmdb
   LIVE_NETWORK_CACHE_TTL = 10.minutes
   LIVE_NETWORK_PARALLELISM = 8
   LIVE_NETWORK_REFRESH_PERIOD = 1.minute
+  MESH_DB_MUTEX = Mutex.new
+  SYSINFO_ID_PATTERN = %r{"_id":"sinode//([^"]+)"}n
 
   class RemoteAsset < ActiveRecord::Base
     self.table_name = 'geimser_remote_assets'
@@ -291,32 +293,70 @@ class GeimserMeshCmdb
     def devices
       return [] unless File.exist?(MESH_DB_PATH)
 
-      rows = File.readlines(MESH_DB_PATH, chomp: true).filter_map do |line|
-        JSON.parse(line)
-      rescue JSON::ParserError
-        nil
-      end
-
-      groups = rows
-        .select { |row| row['type'] == 'mesh' }
-        .each_with_object({}) { |row, memo| memo[row['_id']] = row['name'].presence || row['_id'] }
-      sysinfo = sysinfo_by_node(rows)
-
-      merged_nodes(rows).map { |row| device_from_row(row, groups, sysinfo[row['_id']]) }
+      nodes, groups, sysinfo_lines = mesh_db_snapshot
+      nodes.map { |id, row| device_from_row(row, groups, parse_mesh_line(sysinfo_lines[id])) }
     end
 
-    def merged_nodes(rows)
-      rows
-        .select { |row| row['type'] == 'node' && row['_id'].present? }
-        .each_with_object({}) do |row, memo|
-          id = row['_id']
-          current = memo[id] || {}
-          current['_geimser_seen_online'] = true if row['conn'].to_i.positive?
-          current['_geimser_seen_times'] ||= []
-          current['_geimser_seen_times'] += [row['lastconnect'], row['lastping'], row['firstconnect']]
-          memo[id] = current.merge(row.compact)
+    # meshcentral.db is an append-only log: every change of a device adds a new
+    # full line, so it reaches hundreds of MB while describing a few dozen
+    # devices. Loading it whole exhausted the server memory and killed the Rails
+    # process. It is read line by line, keeping only the latest state of each
+    # device, and later calls only read what was appended since the previous one.
+    def mesh_db_snapshot
+      MESH_DB_MUTEX.synchronize do
+        File.open(MESH_DB_PATH, 'rb') do |file|
+          stat = file.stat
+          state = @mesh_db_state
+          # MeshCentral compacts the log by replacing the file: start over.
+          if state.nil? || state[:file_id] != [stat.dev, stat.ino] || stat.size < state[:offset]
+            state = { file_id: [stat.dev, stat.ino], offset: 0, nodes: {}, groups: {}, sysinfo_lines: {} }
+          end
+
+          file.seek(state[:offset])
+          file.each_line do |line|
+            # Incomplete last line: MeshCentral is still writing it.
+            break unless line.end_with?("\n")
+
+            state[:offset] += line.bytesize
+            apply_mesh_db_line(state, line.force_encoding(Encoding::UTF_8))
+          end
+
+          @mesh_db_state = state
+          [state[:nodes].dup, state[:groups].dup, state[:sysinfo_lines].dup]
         end
-        .values
+      end
+    end
+
+    def apply_mesh_db_line(state, line)
+      if line.include?('"type":"sysinfo"')
+        # Hardware sheets are large: keep the text and parse only the last one.
+        node_id = line.b[SYSINFO_ID_PATTERN, 1]
+        state[:sysinfo_lines]["node//#{node_id.force_encoding(Encoding::UTF_8)}"] = line if node_id
+      elsif line.include?('"type":"node"')
+        row = parse_mesh_line(line)
+        merge_node_row(state[:nodes], row) if row && row['type'] == 'node' && row['_id'].present?
+      elsif line.include?('"type":"mesh"')
+        row = parse_mesh_line(line)
+        state[:groups][row['_id']] = row['name'].presence || row['_id'] if row && row['type'] == 'mesh'
+      end
+    end
+
+    def merge_node_row(nodes, row)
+      current = nodes[row['_id']] || {}
+      seen_times = Array(current['_geimser_seen_times']) + [row['lastconnect'], row['lastping'], row['firstconnect']]
+      merged = current.merge(row.compact)
+      merged['_geimser_seen_online'] = true if row['conn'].to_i.positive?
+      # Only the most recent time is used; keeping them all grew without limit.
+      merged['_geimser_seen_times'] = [seen_times.select { |value| time(value) }.max_by { |value| time(value) }].compact
+      nodes[row['_id']] = merged
+    end
+
+    def parse_mesh_line(line)
+      return if line.nil?
+
+      JSON.parse(line)
+    rescue JSON::ParserError
+      nil
     end
 
     def device_from_row(row, groups, sysinfo)
@@ -338,14 +378,6 @@ class GeimserMeshCmdb
         last_seen_at: last_seen,
         raw: row.merge('sysinfo' => sysinfo),
       }
-    end
-
-    def sysinfo_by_node(rows)
-      rows
-        .select { |row| row['type'] == 'sysinfo' && row['_id'].to_s.start_with?('sinode//') }
-        .each_with_object({}) do |row, memo|
-          memo[row['_id'].sub('sinode//', 'node//')] = row
-        end
     end
 
     def online?(row, last_seen)

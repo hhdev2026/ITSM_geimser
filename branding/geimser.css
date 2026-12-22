@@ -6328,8 +6328,13 @@ html[data-theme="light"] .geimser-secrets-linkbox input {
   padding-left: 18px !important;
 }
 
+/* El encabezado siempre es oscuro (#102033): colores claros en ambos temas. */
+#app .content .geimser-native-cmdb-assets-head h2 {
+  color: #ffffff !important;
+}
+
 #app .geimser-native-cmdb-assets-note {
-  color: var(--gx-text-3) !important;
+  color: #c4d0de !important;
   display: block !important;
   font-size: 12.5px !important;
   margin-top: 4px !important;
