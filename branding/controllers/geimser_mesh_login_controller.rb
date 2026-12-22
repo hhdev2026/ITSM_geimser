@@ -46,6 +46,16 @@ class GeimserMeshLoginController < ApplicationController
     }
   end
 
+  # Muestra lo guardado, sin contactar al equipo.
+  def peripherals
+    render_peripherals
+  end
+
+  # Pide los datos al equipo en segundo plano si faltan o estan antiguos.
+  def refresh_peripherals
+    render_peripherals { |asset| GeimserAssetPeripherals.request_refresh(asset, force: params[:force].to_s == 'true') }
+  end
+
   def users
     assets = GeimserMeshCmdb.sync.map { |record| serialize_remote_asset(record) }
     platform_index = user_platform_index
@@ -1029,6 +1039,54 @@ class GeimserMeshLoginController < ApplicationController
     ip.start_with?('172.18.')
   end
 
+  def render_peripherals
+    asset = GeimserMeshCmdb::RemoteAsset.find_by(mesh_node_id: params[:id].to_s)
+    return render json: { error: 'Equipo no encontrado.' }, status: :not_found if asset.blank?
+
+    yield asset if block_given?
+    render json: GeimserAssetPeripherals.state(asset)
+  end
+
+  # MeshCentral guarda la ficha de Windows en sysinfo.hardware.
+  def remote_asset_hardware(sysinfo)
+    hardware = sysinfo['hardware'].to_h
+    windows = hardware['windows'].to_h
+    ids = hardware['identifiers'].to_h
+    memory = Array.wrap(windows['memory']).grep(Hash)
+    memory_bytes = memory.sum { |slot| slot['Capacity'].to_i }
+    screens = Array.wrap(windows['gpu']).grep(Hash)
+
+    {
+      manufacturer: hardware_text(ids['chassis_manufacturer']) || hardware_text(ids['board_vendor']),
+      model: hardware_text(ids['product_name']) || hardware_text(ids['board_name']),
+      serial: hardware_text(ids['bios_serial']) || hardware_text(ids['chassis_serial']) || hardware_text(ids['board_serial']),
+      cpu: hardware_text(ids['cpu_name']),
+      memory: memory_bytes.positive? ? "#{hardware_gigabytes(memory_bytes, 1024**3)} (#{memory.length} #{memory.length == 1 ? 'módulo' : 'módulos'})" : nil,
+      storage: Array.wrap(windows['drives']).grep(Hash).filter_map do |drive|
+        name = hardware_text(drive['Model']) || hardware_text(drive['Caption'])
+        [name, drive['Size'].to_i.positive? ? hardware_gigabytes(drive['Size'].to_i, 1000**3) : nil].compact.join(' · ') if name
+      end,
+      gpu: screens.filter_map { |screen| hardware_text(screen['Name']) }.uniq,
+      resolution: screens.filter_map do |screen|
+        width = screen['CurrentHorizontalResolution'].to_i
+        height = screen['CurrentVerticalResolution'].to_i
+        "#{width} × #{height}" if width.positive? && height.positive?
+      end.uniq,
+    }
+  end
+
+  def hardware_gigabytes(bytes, unit)
+    "#{(bytes / unit.to_f).round} GB"
+  end
+
+  # Los fabricantes de placas dejan textos de relleno en estos campos.
+  def hardware_text(value)
+    text = value.to_s.delete("\u0000").squish
+    return if text.blank? || text.match?(/\A(to be filled|default string|system (manufacturer|product name|serial number)|not (specified|applicable)|none|0+\z)/i)
+
+    text
+  end
+
   def serialize_remote_asset(record)
     {
       id: record.mesh_node_id,
@@ -1138,6 +1196,8 @@ class GeimserMeshLoginController < ApplicationController
     sysinfo = raw['sysinfo'].to_h
     system = sysinfo['system'].to_h
     osinfo = sysinfo['osinfo'].to_h
+    osinfo = sysinfo.dig('hardware', 'windows', 'osinfo').to_h if osinfo.empty?
+    hardware = remote_asset_hardware(sysinfo)
     agent = raw['agent'].to_h
     network = sysinfo['network'].to_h
     netifs = Array(network['netif']).filter_map do |iface|
@@ -1152,9 +1212,10 @@ class GeimserMeshLoginController < ApplicationController
       mesh_node_id: record.mesh_node_id,
       mesh_group_id: record.mesh_group_id,
       computer_name: system['Name'].presence || raw['host'].presence || record.hostname,
-      manufacturer: system['Manufacturer'].presence,
-      model: system['Model'].presence,
-      serial: system['SerialNumber'].presence || system['Serial'].presence,
+      manufacturer: system['Manufacturer'].presence || hardware[:manufacturer],
+      model: system['Model'].presence || hardware[:model],
+      serial: system['SerialNumber'].presence || system['Serial'].presence || hardware[:serial],
+      **hardware.slice(:cpu, :memory, :storage, :gpu, :resolution),
       os_caption: osinfo['Caption'].presence || record.os_name,
       os_version: osinfo['Version'].presence,
       os_build: osinfo['BuildNumber'].presence,

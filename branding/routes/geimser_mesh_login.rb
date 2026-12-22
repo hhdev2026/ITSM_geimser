@@ -7,6 +7,8 @@ Rails.application.routes.draw do
   get '/geimser/demo', to: 'geimser_mesh_login#demo'
   post '/geimser/demo/session', to: 'geimser_mesh_login#demo_session'
   get '/geimser/remote/assets', to: 'geimser_mesh_login#assets'
+  get '/geimser/remote/peripherals', to: 'geimser_mesh_login#peripherals'
+  post '/geimser/remote/peripherals', to: 'geimser_mesh_login#refresh_peripherals'
   get '/geimser/cmdb/search', to: 'geimser_mesh_login#search'
   get '/geimser/cmdb/assets', to: 'geimser_mesh_login#cmdb_assets'
 
