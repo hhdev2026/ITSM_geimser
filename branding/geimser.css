@@ -6409,6 +6409,126 @@ html[data-theme="light"] .geimser-secrets-linkbox input {
   }
 }
 
+/* --- CMDB: pantallas y periféricos en el detalle --- */
+.geimser-cmdb-detail,
+.geimser-cmdb-row {
+  scroll-margin-top: 16px;
+}
+
+.geimser-cmdb-detail:focus {
+  outline: none;
+}
+
+.geimser-cmdb-peripherals {
+  padding: 16px;
+  border-bottom: 1px solid var(--gx-line);
+  color: var(--gx-text);
+}
+
+.geimser-cmdb-peripherals-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 16px;
+}
+
+.geimser-cmdb-peripherals-head strong {
+  display: block;
+  color: var(--gx-text);
+  font-size: 15px;
+}
+
+.geimser-cmdb-peripherals small {
+  display: block;
+  margin-top: 2px;
+  color: var(--gx-text-2);
+  font-size: 12px;
+}
+
+.geimser-cmdb-peripherals-head button {
+  min-height: 34px;
+  padding: 0 14px;
+  border: 1px solid var(--gx-line-strong);
+  border-radius: 8px;
+  background: var(--gx-panel-2);
+  color: var(--gx-link);
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.geimser-cmdb-peripherals-head button:disabled {
+  opacity: 0.65;
+  cursor: default;
+}
+
+.geimser-cmdb-peripherals-status {
+  margin: 8px 0 0;
+  color: var(--gx-text-2);
+  font-size: 13px;
+}
+
+.geimser-cmdb-peripherals-status:empty {
+  display: none;
+}
+
+.geimser-cmdb-peripherals-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(210px, 100%), 1fr));
+  gap: 16px 24px;
+  margin-top: 16px;
+}
+
+.geimser-cmdb-peripheral-group h3 {
+  margin: 0 0 8px;
+  color: var(--gx-text-2);
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.geimser-cmdb-peripheral-group h3 span {
+  font-weight: 400;
+}
+
+.geimser-cmdb-peripheral-group ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.geimser-cmdb-peripheral-group li {
+  padding: 8px 0;
+  border-top: 1px solid var(--gx-line);
+  overflow-wrap: anywhere;
+}
+
+.geimser-cmdb-peripheral-group li strong {
+  color: var(--gx-text);
+  font-size: 13px;
+}
+
+.geimser-cmdb-peripheral-group p {
+  margin: 0;
+  color: var(--gx-text-2);
+  font-size: 13px;
+}
+
+.geimser-cmdb-detail-actions {
+  gap: 8px;
+}
+
+.geimser-cmdb-detail-actions [data-cmdb-back] {
+  background: var(--gx-panel-2);
+  color: var(--gx-link);
+}
+
+@container geimser-cmdb (max-width: 640px) {
+  .geimser-cmdb-detail-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
 /* --- Monitor de correo --- */
 #geimser-mail-container.geimser-mail-container {
   position: absolute;

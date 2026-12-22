@@ -2079,6 +2079,11 @@
       ["Fabricante", details.manufacturer],
       ["Modelo", details.model],
       ["Serie", details.serial],
+      ["Procesador", details.cpu],
+      ["Memoria RAM", details.memory],
+      ["Discos", details.storage || []],
+      ["Tarjeta de video", details.gpu || []],
+      ["Resolución", details.resolution || []],
       ["Agente Mesh", [details.agent_id, details.agent_version].filter(Boolean).join(" / ")],
       ["Capacidades Mesh", details.mesh_capabilities],
       ["Mesh node ID", details.mesh_node_id || asset.id],
@@ -2090,14 +2095,157 @@
     ];
   }
 
-  function renderCmdbAssetDetail(container, asset) {
+  function cmdbPeripheralList(title, items, emptyText) {
+    return [
+      '<div class="geimser-cmdb-peripheral-group">',
+      '  <h3>' + escapeHtml(title) + ' <span>' + items.length + '</span></h3>',
+      items.length
+        ? '<ul>' + items.map(function (item) {
+            return '<li><strong>' + escapeHtml(item.name) + '</strong>' + (item.meta ? '<small>' + escapeHtml(item.meta) + '</small>' : '') + '</li>';
+          }).join("") + '</ul>'
+        : '<p>' + escapeHtml(emptyText) + '</p>',
+      '</div>'
+    ].join("");
+  }
+
+  function renderCmdbPeripherals(section, state, requesting) {
+    var running = requesting || state.status === "running";
+    var collected = Boolean(state.collected_at);
+    var message = "";
+
+    if (running) {
+      message = "Consultando al equipo. Puede tardar hasta un minuto.";
+    } else if (state.error) {
+      message = state.error;
+    } else if (state.supported === false) {
+      message = "Esta consulta solo está disponible para equipos con Windows.";
+    } else if (!state.online) {
+      message = collected ? "El equipo está offline: se muestra lo último que informó." : "El equipo está offline. Los datos se podrán consultar cuando vuelva a conectarse.";
+    }
+
+    section.innerHTML = [
+      '<div class="geimser-cmdb-peripherals-head">',
+      '  <div>',
+      '    <strong>Pantallas y periféricos</strong>',
+      collected ? '    <small>Informado por el equipo: ' + escapeHtml(formatRemoteDate(state.collected_at)) + '</small>' : '',
+      '  </div>',
+      state.online && state.supported !== false ? '  <button type="button" data-cmdb-peripherals-refresh' + (running ? ' disabled' : '') + '>' + (running ? 'Consultando...' : 'Volver a consultar') + '</button>' : '',
+      '</div>',
+      '<p class="geimser-cmdb-peripherals-status" role="status">' + escapeHtml(message) + '</p>',
+      collected ? [
+        '<div class="geimser-cmdb-peripherals-grid">',
+        cmdbPeripheralList("Pantallas", (state.monitors || []).map(function (monitor) {
+          return {
+            name: monitor.name,
+            meta: [
+              monitor.maker,
+              monitor.inches ? monitor.inches + '"' : "",
+              monitor.connection,
+              monitor.year,
+              monitor.serial ? "Serie " + monitor.serial : ""
+            ].filter(Boolean).join(" · ")
+          };
+        }), "No informó pantallas encendidas."),
+        cmdbPeripheralList("Periféricos", (state.devices || []).map(function (device) {
+          return { name: device.name, meta: device.type };
+        }), "No informó periféricos conectados."),
+        cmdbPeripheralList("Impresoras", (state.printers || []).map(function (printer) {
+          return { name: printer.name, meta: [printer.default ? "Predeterminada" : "", printer.port].filter(Boolean).join(" · ") };
+        }), "No tiene impresoras instaladas."),
+        '</div>'
+      ].join("") : ''
+    ].join("");
+  }
+
+  // Muestra lo guardado y, si `query` es true, pide al equipo los datos nuevos.
+  function loadCmdbPeripherals(section, asset, query) {
+    var url = "/geimser/remote/peripherals";
+    var state = { online: remoteAssetOnline(asset) };
+    var attempts = 0;
+
+    function read(response) {
+      if (!response.ok) throw new Error("peripherals failed");
+      return response.json();
+    }
+
+    function get() {
+      return fetch(url + "?id=" + encodeURIComponent(asset.id), {
+        credentials: "same-origin",
+        headers: { "Accept": "application/json" }
+      }).then(read);
+    }
+
+    function post(force) {
+      return fetch("/api/inventory-map/csrf", {
+        credentials: "same-origin",
+        headers: { "Accept": "application/json" }
+      }).then(read).then(function (payload) {
+        return fetch(url, {
+          method: "POST",
+          credentials: "same-origin",
+          headers: {
+            "Accept": "application/json",
+            "Content-Type": "application/json",
+            "X-CSRF-Token": payload.csrf_token
+          },
+          body: JSON.stringify({ id: asset.id, force: force })
+        });
+      }).then(read);
+    }
+
+    function show(next, requesting) {
+      state = next;
+      renderCmdbPeripherals(section, state, requesting);
+      var button = section.querySelector("[data-cmdb-peripherals-refresh]");
+      if (button) button.addEventListener("click", function () { run(true); });
+    }
+
+    function follow(next) {
+      // El usuario abrió otro equipo o salió de la página.
+      if (!document.body.contains(section)) return;
+      show(next, false);
+      if (next.status !== "running" || attempts >= 35) return;
+      attempts += 1;
+      window.setTimeout(function () { get().then(follow).catch(fail); }, 3000);
+    }
+
+    function fail() {
+      if (!document.body.contains(section)) return;
+      state.status = "idle";
+      state.error = "No se pudieron consultar los periféricos. Intenta de nuevo.";
+      show(state, false);
+    }
+
+    function run(force) {
+      attempts = 0;
+      state.error = null;
+      show(state, true);
+      post(force).then(follow).catch(fail);
+    }
+
+    show(state, false);
+    get().then(function (saved) {
+      if (!document.body.contains(section)) return;
+      show(saved, false);
+      if (saved.status === "running") follow(saved);
+      else if (query && saved.online && saved.supported) run(false);
+    }).catch(fail);
+  }
+
+  function scrollCmdbTo(element) {
+    var reduced = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    element.scrollIntoView({ behavior: reduced ? "auto" : "smooth", block: "start" });
+  }
+
+  function renderCmdbAssetDetail(container, asset, options) {
+    options = options || {};
     var isOnline = asset.status === "online";
     var rows = cmdbDetailRows(asset).filter(function (row) {
       return detailValue(row[1]) !== "Sin dato";
     });
 
     container.innerHTML = [
-      '<section class="geimser-cmdb-detail" aria-label="Detalle nativo del equipo">',
+      '<section class="geimser-cmdb-detail" aria-label="Detalle nativo del equipo" tabindex="-1">',
       '  <div class="geimser-cmdb-detail-head">',
       '    <div>',
       '      <span>Detalle nativo ITSM</span>',
@@ -2105,6 +2253,7 @@
       '    </div>',
       '    <em class="' + (isOnline ? "is-online" : "is-offline") + '">' + remoteAssetStatusLabel(asset.status) + '</em>',
       '  </div>',
+      '  <div class="geimser-cmdb-peripherals"></div>',
       '  <div class="geimser-cmdb-detail-grid">',
       rows.map(function (row) {
         return [
@@ -2116,10 +2265,22 @@
       }).join(""),
       '  </div>',
       '  <div class="geimser-cmdb-detail-actions">',
+      options.row ? '    <button type="button" data-cmdb-back>Volver a la lista</button>' : '',
       '    <button type="button" data-cmdb-session="' + escapeHtml(remoteAssetSessionUrl(asset)) + '">Tomar control</button>',
       '  </div>',
       '</section>'
     ].join("");
+
+    loadCmdbPeripherals(container.querySelector(".geimser-cmdb-peripherals"), asset, options.query);
+
+    var back = container.querySelector("[data-cmdb-back]");
+    if (back) {
+      back.addEventListener("click", function () {
+        var opener = options.row.querySelector("[data-cmdb-detail]");
+        scrollCmdbTo(options.row);
+        if (opener) opener.focus({ preventScroll: true });
+      });
+    }
 
     var control = container.querySelector("[data-cmdb-session]");
     if (control) {
@@ -2320,8 +2481,13 @@
         content.querySelectorAll(".geimser-cmdb-row").forEach(function (row) {
           row.classList.remove("is-selected");
         });
-        button.closest(".geimser-cmdb-row")?.classList.add("is-selected");
-        renderCmdbAssetDetail(detailSlot, asset);
+        var row = button.closest(".geimser-cmdb-row");
+        row?.classList.add("is-selected");
+        renderCmdbAssetDetail(detailSlot, asset, { query: true, row: row });
+
+        var detail = detailSlot.querySelector(".geimser-cmdb-detail");
+        detail.focus({ preventScroll: true });
+        scrollCmdbTo(detail);
       });
     });
 
