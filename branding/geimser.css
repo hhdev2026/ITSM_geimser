@@ -1657,7 +1657,7 @@ body:has(.hero-unit) .hero-unit ~ hr {
 
 .geimser-cmdb-row {
   display: grid;
-  grid-template-columns: minmax(160px, 1.25fr) minmax(70px, 0.55fr) minmax(170px, 1.1fr) minmax(170px, 1.05fr) minmax(92px, 0.5fr) minmax(134px, 0.6fr);
+  grid-template-columns: minmax(160px, 1.25fr) minmax(70px, 0.55fr) minmax(170px, 1.1fr) minmax(170px, 1.05fr) minmax(92px, 0.5fr) 206px;
   gap: 10px;
   align-items: center;
   min-height: 58px;
@@ -2082,14 +2082,6 @@ body:has(.hero-unit) .hero-unit ~ hr {
 }
 
 @media (max-width: 1120px) {
-  .geimser-cmdb-table {
-    min-width: 760px;
-  }
-
-  .geimser-native-cmdb-assets .geimser-cmdb-content {
-    overflow-x: auto;
-  }
-
   .geimser-native-cmdb-side {
     grid-template-columns: 1fr;
   }
@@ -6333,11 +6325,88 @@ html[data-theme="light"] .geimser-secrets-linkbox input {
   color: #ffffff !important;
 }
 
-#app .geimser-native-cmdb-assets-note {
+#app .content .geimser-native-cmdb-assets-head .geimser-native-cmdb-assets-note {
   color: #c4d0de !important;
+  -webkit-text-fill-color: #c4d0de !important;
   display: block !important;
   font-size: 12.5px !important;
   margin-top: 4px !important;
+}
+
+/* --- CMDB: la tabla se adapta al ancho de su contenedor, no al de la ventana,
+   porque el menú lateral le quita espacio. --- */
+.geimser-cmdb-content {
+  container: geimser-cmdb / inline-size;
+}
+
+.geimser-cmdb-row > span {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+#app .geimser-cmdb-row-head > span {
+  background: transparent !important;
+}
+
+.geimser-cmdb-row em,
+.geimser-cmdb-row button {
+  white-space: nowrap;
+}
+
+@container geimser-cmdb (max-width: 1000px) {
+  .geimser-cmdb-row {
+    grid-template-columns: minmax(0, 1.35fr) minmax(0, 0.6fr) minmax(0, 1.35fr) minmax(0, 1.05fr) 76px 122px;
+  }
+
+  .geimser-cmdb-row-actions {
+    display: grid;
+    gap: 6px;
+  }
+}
+
+@container geimser-cmdb (max-width: 640px) {
+  .geimser-cmdb-row-head {
+    display: none;
+  }
+
+  .geimser-cmdb-row {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    gap: 10px 14px;
+    align-items: start;
+    padding: 14px;
+  }
+
+  .geimser-cmdb-row > span:nth-child(1) { order: 1; }
+  .geimser-cmdb-row > span:nth-child(5) { order: 2; justify-self: end; }
+  .geimser-cmdb-row > span:nth-child(3) { order: 3; }
+  .geimser-cmdb-row > span:nth-child(4) { order: 4; }
+  .geimser-cmdb-row > span:nth-child(2) { order: 5; grid-column: 1 / -1; }
+
+  .geimser-cmdb-row > span:nth-child(2)::before,
+  .geimser-cmdb-row > span:nth-child(3)::before,
+  .geimser-cmdb-row > span:nth-child(4)::before {
+    display: block;
+    margin-bottom: 2px;
+    color: var(--gx-text-2);
+    font-size: 11px;
+    font-weight: 700;
+  }
+
+  .geimser-cmdb-row > span:nth-child(2)::before { content: "Grupo"; }
+  .geimser-cmdb-row > span:nth-child(3)::before { content: "Sistema"; }
+  .geimser-cmdb-row > span:nth-child(4)::before { content: "IP / contacto"; }
+
+  .geimser-cmdb-row > .geimser-cmdb-row-actions {
+    order: 6;
+    grid-column: 1 / -1;
+    display: flex;
+    gap: 8px;
+  }
+
+  .geimser-cmdb-row button {
+    flex: 1 1 auto;
+    min-height: 38px;
+  }
 }
 
 /* --- Monitor de correo --- */
