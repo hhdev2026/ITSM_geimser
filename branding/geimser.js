@@ -2277,7 +2277,8 @@
     if (back) {
       back.addEventListener("click", function () {
         var opener = options.row.querySelector("[data-cmdb-detail]");
-        scrollCmdbTo(options.row);
+        // Si el filtro oculta la fila, vuelve al inicio de la lista.
+        scrollCmdbTo(options.row.hidden ? container.parentElement : options.row);
         if (opener) opener.focus({ preventScroll: true });
       });
     }
@@ -2445,6 +2446,12 @@
     }
 
     content.innerHTML = [
+      '<div class="geimser-cmdb-filter" role="group" aria-label="Filtrar equipos por estado">',
+      [["all", "Todos", assets.length], ["online", "Online", summary.online], ["offline", "Offline", summary.offline]].map(function (option) {
+        return '<button type="button" data-cmdb-filter="' + option[0] + '">' + option[1] + ' <span>' + option[2] + '</span></button>';
+      }).join(""),
+      '</div>',
+      '<p class="geimser-cmdb-filter-empty" role="status" hidden></p>',
       '<div class="geimser-cmdb-table" role="table" aria-label="Equipos sincronizados">',
       '  <div class="geimser-cmdb-row geimser-cmdb-row-head" role="row">',
       '    <span role="columnheader">Equipo</span>',
@@ -2457,7 +2464,7 @@
       assets.map(function (asset, index) {
         var isOnline = asset.status === "online";
         return [
-          '<div class="geimser-cmdb-row" role="row">',
+          '<div class="geimser-cmdb-row" role="row" data-cmdb-status="' + (remoteAssetOnline(asset) ? "online" : "offline") + '">',
           '  <span role="cell"><strong>' + escapeHtml(asset.name || asset.hostname || "Equipo remoto") + '</strong><small>' + escapeHtml(asset.hostname || "") + '</small></span>',
           '  <span role="cell">' + escapeHtml(asset.group || "Sin grupo") + '</span>',
           '  <span role="cell">' + escapeHtml(asset.os || "Sistema no informado") + '</span>',
@@ -2470,6 +2477,30 @@
       '</div>',
       '<div class="geimser-cmdb-detail-slot"></div>'
     ].join("");
+
+    // El filtro elegido se conserva al actualizar el inventario.
+    function applyFilter(filter) {
+      var visible = 0;
+      view.setAttribute("data-cmdb-filter-value", filter);
+      content.querySelectorAll("[data-cmdb-status]").forEach(function (row) {
+        row.hidden = filter !== "all" && row.getAttribute("data-cmdb-status") !== filter;
+        if (!row.hidden) visible += 1;
+      });
+      content.querySelectorAll("[data-cmdb-filter]").forEach(function (button) {
+        button.setAttribute("aria-pressed", String(button.getAttribute("data-cmdb-filter") === filter));
+      });
+      content.querySelector(".geimser-cmdb-table").hidden = !visible;
+      var empty = content.querySelector(".geimser-cmdb-filter-empty");
+      empty.hidden = Boolean(visible);
+      empty.textContent = visible ? "" : "No hay equipos " + filter + " en este momento.";
+    }
+
+    content.querySelectorAll("[data-cmdb-filter]").forEach(function (button) {
+      button.addEventListener("click", function () {
+        applyFilter(button.getAttribute("data-cmdb-filter"));
+      });
+    });
+    applyFilter(view.getAttribute("data-cmdb-filter-value") || "all");
 
     var detailSlot = content.querySelector(".geimser-cmdb-detail-slot");
     content.querySelectorAll("[data-cmdb-detail]").forEach(function (button) {
