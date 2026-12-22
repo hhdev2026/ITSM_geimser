@@ -6321,11 +6321,11 @@ html[data-theme="light"] .geimser-secrets-linkbox input {
 }
 
 /* El encabezado siempre es oscuro (#102033): colores claros en ambos temas. */
-#app .content .geimser-native-cmdb-assets-head h2 {
+#app .geimser-native-cmdb-assets .geimser-native-cmdb-assets-head h2 {
   color: #ffffff !important;
 }
 
-#app .content .geimser-native-cmdb-assets-head .geimser-native-cmdb-assets-note {
+#app .geimser-native-cmdb-assets .geimser-native-cmdb-assets-head .geimser-native-cmdb-assets-note {
   color: #c4d0de !important;
   -webkit-text-fill-color: #c4d0de !important;
   display: block !important;
