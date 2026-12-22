@@ -3107,38 +3107,18 @@
     var app = document.querySelector("#app");
     if (!app) return null;
 
-    function findSection(label, requiredPattern) {
-      var headings = Array.from(app.querySelectorAll("h1, h2, h3, h4, div, span")).filter(function (el) {
-        var rect = el.getBoundingClientRect();
-        var text = (el.textContent || "").replace(/\s+/g, " ").trim();
-        return rect.width > 20 && rect.height > 10 && text === label;
-      });
-
-      var matches = [];
-      headings.forEach(function (heading) {
-        var block = heading.parentElement;
-        while (block && block !== app) {
-          var blockText = (block.textContent || "").replace(/\s+/g, " ");
-          var rect = block.getBoundingClientRect();
-          if (rect.width >= 360 && rect.height >= 70 && requiredPattern.test(blockText)) {
-            matches.push(block);
-            break;
-          }
-          block = block.parentElement;
-        }
-      });
-
-      return matches.sort(function (a, b) {
-        var ar = a.getBoundingClientRect();
-        var br = b.getBoundingClientRect();
-        return (ar.width * ar.height) - (br.width * br.height);
-      })[0] || null;
-    }
+    // Se ubican por su lugar en la vista de Zammad y no por tamaño o texto: el
+    // menú lateral también dice "Ajustes" y en ventanas angostas se confundía
+    // la página completa con la tarjeta.
+    var settings = Array.from(app.querySelectorAll(".js-integration .js-form form")).find(function (form) {
+      return form.getClientRects().length && /Endpoint/i.test(form.textContent || "");
+    }) || null;
+    var integration = settings && settings.closest(".js-integration");
 
     return {
       app: app,
-      settings: findSection("Ajustes", /Endpoint/i),
-      logs: findSection("Logs recientes", /SIN ENTRADAS|Logs recientes/i)
+      settings: settings,
+      logs: integration ? integration.querySelector(".js-log") : null
     };
   }
 
