@@ -672,36 +672,6 @@ img[alt="Geimser ITSM"] {
   stroke-linejoin: round;
 }
 
-.geimser-temp-password-banner {
-  display: grid;
-  gap: 6px;
-  margin: 0 0 16px;
-  padding: 14px 16px;
-  border: 1px solid rgba(68, 154, 255, 0.45);
-  border-radius: 8px;
-  background: #eaf5ff !important;
-  color: #102033 !important;
-  box-shadow: 0 10px 28px rgba(15, 23, 42, 0.08);
-}
-
-.geimser-temp-password-banner strong {
-  color: #0b3a68 !important;
-  font-weight: 800;
-}
-
-.geimser-temp-password-banner span,
-.geimser-temp-password-banner code {
-  color: #102033 !important;
-}
-
-.geimser-temp-password-banner code {
-  padding: 2px 6px;
-  border-radius: 6px;
-  background: #ffffff !important;
-  border: 1px solid rgba(0, 75, 141, 0.18);
-  font-weight: 800;
-}
-
 .geimser-temp-password-note {
   margin-top: 7px;
   padding: 8px 10px;
@@ -712,17 +682,21 @@ img[alt="Geimser ITSM"] {
   line-height: 1.35;
 }
 
-.geimser-temp-password-note strong {
-  color: #8bd8ff !important;
-  font-weight: 800;
+.geimser-temp-password-note button {
+  margin-right: 8px;
+  padding: 4px 10px;
+  border: 1px solid #8bd8ff;
+  border-radius: 6px;
+  background: transparent;
+  color: #eef7ff;
+  font-weight: 700;
 }
 
-#app .geimser-temp-password-input {
-  background: #ffffff !important;
-  color: #0f172a !important;
-  -webkit-text-fill-color: #0f172a !important;
-  border-color: #2f8de4 !important;
-  box-shadow: 0 0 0 3px rgba(47, 141, 228, 0.16) !important;
+.geimser-temp-password-note code {
+  background: #ffffff;
+  color: #102033;
+  font-size: 14px;
+  user-select: all;
 }
 
 .geimser-force-password-modal {
@@ -6527,6 +6501,10 @@ html[data-theme="light"] .geimser-secrets-linkbox input {
   .geimser-cmdb-detail-grid {
     grid-template-columns: 1fr;
   }
+}
+
+.geimser-cmdb-actions[hidden] {
+  display: none;
 }
 
 /* --- CMDB: filtro por estado --- */

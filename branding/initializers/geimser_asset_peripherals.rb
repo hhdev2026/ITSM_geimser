@@ -81,6 +81,7 @@ class GeimserAssetPeripherals
       ensure
         Rails.cache.delete(running_key(asset))
       end
+      true
     end
 
     def collect(asset)

@@ -2,15 +2,15 @@
 version: 2
 updates:
   - package-ecosystem: "docker"
-    directory: "/containers/zammad"
+    directory: "/docker/geimser-zammad"
     schedule:
       interval: "weekly"
       time: "09:00"
-      timezone: "Europe/Berlin"
+      timezone: "America/Santiago"
 
   - package-ecosystem: "github-actions"
     directory: "/"
     schedule:
       interval: "weekly"
       time: "09:00"
-      timezone: "Europe/Berlin"
+      timezone: "America/Santiago"

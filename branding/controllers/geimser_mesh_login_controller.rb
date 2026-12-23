@@ -27,6 +27,7 @@ class GeimserMeshLoginController < ApplicationController
     key = mesh_login_key
     return render plain: 'Remote access is not configured.', status: :service_unavailable if key.blank?
 
+    record_remote_action('control', GeimserMeshCmdb::RemoteAsset.find_by(mesh_node_id: requested_mesh_node_id), 'Sesion remota abierta')
     redirect_to mesh_target_url(mesh_login_token(key)), allow_other_host: true
   end
 
@@ -53,7 +54,15 @@ class GeimserMeshLoginController < ApplicationController
 
   # Pide los datos al equipo en segundo plano si faltan o estan antiguos.
   def refresh_peripherals
-    render_peripherals { |asset| GeimserAssetPeripherals.request_refresh(asset, force: params[:force].to_s == 'true') }
+    render_peripherals do |asset|
+      started = GeimserAssetPeripherals.request_refresh(asset, force: params[:force].to_s == 'true')
+      record_remote_action('query', asset, 'Consulta de pantallas y perifericos') if started
+    end
+  end
+
+  # Quien controlo, apago, encendio o consulto un equipo.
+  def remote_actions
+    render json: { actions: GeimserRemoteAction.recent(params[:id].to_s) }
   end
 
   def users
@@ -206,6 +215,7 @@ class GeimserMeshLoginController < ApplicationController
     # requested power operation in its own parameter.
     action = params[:power_action].to_s
     result = perform_mesh_power_action(asset, action)
+    record_remote_action(action, asset, result[:message] || result[:error]) if %w[wake shutdown].include?(action)
     status = result[:ok] ? :ok : result.fetch(:status, :service_unavailable)
     render json: result, status: status
   end
@@ -334,6 +344,14 @@ class GeimserMeshLoginController < ApplicationController
   end
 
   private
+
+  def record_remote_action(action, asset, result)
+    GeimserRemoteAction.record(user: current_user, action: action, asset: asset, result: result, ip: request.remote_ip)
+  end
+
+  def requested_mesh_node_id
+    URI.decode_www_form(safe_next_uri.query.to_s).to_h['node']
+  end
 
   def valid_demo_ticket?(ticket)
     return false if ticket.blank?

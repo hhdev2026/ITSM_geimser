@@ -47,7 +47,7 @@ services:
     platform: ${DOCKER_PLATFORM:-linux/amd64}
 
   meshcentral:
-    image: ghcr.io/ylianst/meshcentral:${MESH_VERSION:-latest}
+    image: ghcr.io/ylianst/meshcentral:${MESH_VERSION:-1.2.5}
     restart: ${RESTART:-always}
     platform: ${DOCKER_PLATFORM:-linux/amd64}
     environment:

@@ -6,7 +6,7 @@ x-shared:
       POSTGRESQL_DB: ${POSTGRES_DB:-zammad_production}
       POSTGRESQL_HOST: ${POSTGRES_HOST:-zammad-postgresql}
       POSTGRESQL_USER: ${POSTGRES_USER:-zammad}
-      POSTGRESQL_PASS: ${POSTGRES_PASS:-zammad}
+      POSTGRESQL_PASS: ${POSTGRES_PASS:?Falta POSTGRES_PASS en .env}
       POSTGRESQL_PORT: ${POSTGRES_PORT:-5432}
       POSTGRESQL_OPTIONS: ${POSTGRESQL_OPTIONS:-?pool=50}
       POSTGRESQL_DB_CREATE:
@@ -48,21 +48,9 @@ x-shared:
       ZAMMAD_FQDN:
       MESH_HOSTNAME: ${MESH_HOSTNAME:-}
       MESH_PUBLIC_URL: ${MESH_PUBLIC_URL:-}
-      MESH_LOGIN_KEY: ${MESH_LOGIN_KEY:-}
-      MESH_LOGIN_USER: ${MESH_LOGIN_USER:-admin}
-      MESH_LOGIN_PASS: ${MESH_LOGIN_PASS:-}
-      GEIMSER_MESHCTRL_PATH: ${GEIMSER_MESHCTRL_PATH:-/opt/geimser-meshctrl/meshctrl.js}
-      GEIMSER_MESHCTRL_NODE: ${GEIMSER_MESHCTRL_NODE:-node}
-      GEIMSER_MESHCTRL_URL: ${GEIMSER_MESHCTRL_URL:-}
-      GEIMSER_CMDB_TOKEN: ${GEIMSER_CMDB_TOKEN:-}
-      ITSM_BOT_GEIMSER_SESSION_SECRET: ${ITSM_BOT_GEIMSER_SESSION_SECRET:-}
-      GEIMSER_ADMIN_PASSWORD: ${GEIMSER_ADMIN_PASSWORD:-}
       GEIMSER_DEMO_USER: ${GEIMSER_DEMO_USER:-demo@geimser.local}
       GEIMSER_DEMO_VERIFY_URL: ${GEIMSER_DEMO_VERIFY_URL:-https://www.geimser.cl/api/experience/demo-ticket}
       GEIMSER_USER_PLATFORM_FILE: ${GEIMSER_USER_PLATFORM_FILE:-}
-      GEIMSER_SECURE_SECRETS_KEY: ${GEIMSER_SECURE_SECRETS_KEY:-}
-      GEIMSER_MAIL_MONITOR_URL: ${GEIMSER_MAIL_MONITOR_URL:-https://monitor.geimser.cl/api.php}
-      GEIMSER_MAIL_MONITOR_TOKEN: ${GEIMSER_MAIL_MONITOR_TOKEN:-}
       ZAMMAD_WEB_CONCURRENCY:
       ZAMMAD_MANAGE_SESSIONS_JOBS_WORKERS:
       ZAMMAD_PROCESS_SESSIONS_JOBS_WORKERS:
@@ -121,12 +109,33 @@ x-shared:
     restart: ${RESTART:-always}
     volumes:
       - zammad-backup:/var/tmp/zammad:ro # needed for waiting on restore operations
-      - meshcentral-data:/opt/meshcentral/meshcentral-data:ro
       - zammad-storage:/opt/zammad/storage
     depends_on:
       - zammad-memcached
       - zammad-postgresql
       - zammad-redis
+
+  # Acceso a MeshCentral: solo para los servicios que lo usan.
+  mesh-environment: &mesh-environment
+    MESH_LOGIN_KEY: ${MESH_LOGIN_KEY:-}
+    MESH_LOGIN_USER: ${MESH_LOGIN_USER:-admin}
+    MESH_LOGIN_PASS: ${MESH_LOGIN_PASS:-}
+    GEIMSER_MESHCTRL_PATH: ${GEIMSER_MESHCTRL_PATH:-/opt/geimser-meshctrl/meshctrl.js}
+    GEIMSER_MESHCTRL_NODE: ${GEIMSER_MESHCTRL_NODE:-node}
+    GEIMSER_MESHCTRL_URL: ${GEIMSER_MESHCTRL_URL:-}
+  # Claves de los modulos Geimser: solo para el servidor web.
+  web-secrets: &web-secrets
+    GEIMSER_CMDB_TOKEN: ${GEIMSER_CMDB_TOKEN:-}
+    ITSM_BOT_GEIMSER_SESSION_SECRET: ${ITSM_BOT_GEIMSER_SESSION_SECRET:-}
+    GEIMSER_ADMIN_PASSWORD: ${GEIMSER_ADMIN_PASSWORD:-}
+    GEIMSER_SECURE_SECRETS_KEY: ${GEIMSER_SECURE_SECRETS_KEY:-}
+    GEIMSER_MAIL_MONITOR_URL: ${GEIMSER_MAIL_MONITOR_URL:-https://monitor.geimser.cl/api.php}
+    GEIMSER_MAIL_MONITOR_TOKEN: ${GEIMSER_MAIL_MONITOR_TOKEN:-}
+
+  mesh-volumes: &mesh-volumes
+    - zammad-backup:/var/tmp/zammad:ro
+    - zammad-storage:/opt/zammad/storage
+    - meshcentral-data:/opt/meshcentral/meshcentral-data:ro
 
 services:
   zammad-backup:
@@ -161,7 +170,7 @@ services:
     restart: ${RESTART:-always}
 
   meshcentral:
-    image: ghcr.io/ylianst/meshcentral:${MESH_VERSION:-latest}
+    image: ghcr.io/ylianst/meshcentral:${MESH_VERSION:-1.2.5}
     restart: ${RESTART:-always}
     environment:
       NODE_ENV: production
@@ -186,17 +195,21 @@ services:
     environment:
       POSTGRES_DB: ${POSTGRES_DB:-zammad_production}
       POSTGRES_USER: ${POSTGRES_USER:-zammad}
-      POSTGRES_PASSWORD: ${POSTGRES_PASS:-zammad}
+      POSTGRES_PASSWORD: ${POSTGRES_PASS:?Falta POSTGRES_PASS en .env}
     image: postgres:${POSTGRES_VERSION:-17.10-alpine}
     restart: ${RESTART:-always}
     ports:
-      - "15432:5432"
+      # Solo desde el propio servidor.
+      - "127.0.0.1:15432:5432"
     volumes:
       - postgresql-data:/var/lib/postgresql/data
 
   zammad-railsserver:
     <<: *zammad-service
     command: ["zammad-railsserver"]
+    environment:
+      <<: [*zammad-environment, *mesh-environment, *web-secrets]
+    volumes: *mesh-volumes
     healthcheck:
       test:
         [
@@ -219,6 +232,9 @@ services:
   zammad-scheduler:
     <<: *zammad-service
     command: ["zammad-scheduler"]
+    environment:
+      <<: [*zammad-environment, *mesh-environment]
+    volumes: *mesh-volumes
 
   zammad-websocket:
     <<: *zammad-service

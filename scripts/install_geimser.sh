@@ -58,6 +58,11 @@ ensure_env_value() {
 
 GENERATED_ADMIN_PASSWORD=""
 touch .env
+if ! grep -q '^POSTGRES_PASS=.' .env && docker volume ls -q 2>/dev/null | grep -q 'postgresql-data$'; then
+  echo "Ya existe una base de datos y .env no tiene POSTGRES_PASS. Ejecuta scripts/rotate_db_password.sh." >&2
+  exit 1
+fi
+ensure_env_secret POSTGRES_PASS
 ensure_env_secret GEIMSER_CMDB_TOKEN
 ensure_env_secret GEIMSER_ADMIN_PASSWORD
 ensure_env_secret MESH_LOGIN_KEY 80
