@@ -117,7 +117,7 @@ if ! rg -q "'hide' => '0'" branding/initializers/geimser_mesh_cmdb.rb branding/c
   printf 'ERROR: El embed de escritorio Mesh debe dejar visible la UI completa de Mesh con hide=0.\n' >&2
   failures=$((failures + 1))
 fi
-if ! rg -q 'connectButton\.click\(\)' branding/meshcentral/custom.js; then
+if ! rg -q 'getElementById\("connectbutton1"\)' branding/meshcentral/custom.js; then
   printf 'ERROR: El autoconnect Mesh debe activar el boton nativo Desktop Connect.\n' >&2
   failures=$((failures + 1))
 fi

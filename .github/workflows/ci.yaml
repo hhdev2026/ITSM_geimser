@@ -36,7 +36,7 @@ jobs:
       - uses: actions/checkout@v6
       - name: Instalar
         run: |
-          printf 'GEIMSER_CMDB_TOKEN=ci\nELASTICSEARCH_ENABLED=false\n' > .env
+          printf 'GEIMSER_CMDB_TOKEN=ci\nELASTICSEARCH_ENABLED=false\nMESH_EXPOSE_PORT=127.0.0.1:18443\n' > .env
           docker compose build zammad-railsserver
           docker compose up -d --scale zammad-elasticsearch=0
       - name: Esperar
