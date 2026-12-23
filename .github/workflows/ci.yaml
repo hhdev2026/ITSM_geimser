@@ -1,67 +1,81 @@
----
 name: CI
 
-permissions: read-all
+permissions:
+  contents: read
 
 on:
   pull_request:
-  schedule:
-    # Run every on Friday to ensure everything works as expected.
-    - cron:  '0 6 * * 5'
+  push:
+    branches: [main]
+
 jobs:
-  docker-compose-lint:
-    name: "Docker Compose self-lint"
+  revisiones:
     runs-on: ubuntu-24.04
+    timeout-minutes: 10
     steps:
-      - name: Checkout
-        uses: actions/checkout@v6
+      - uses: actions/checkout@v6
+      - run: sudo apt-get update && sudo apt-get install -y ripgrep ruby
+      - name: Sintaxis
+        run: |
+          find branding scripts -name '*.rb' -print0 | xargs -0 -n1 ruby -c > /dev/null
+          find scripts -name '*.sh' -print0 | xargs -0 -n1 bash -n
+          shellcheck -S warning scripts/{backup_extra,deploy,install_server_jobs,rotate_db_password,test_restore}.sh
+      - name: Reglas del ITSM
+        run: bash scripts/check_frontend_safety.sh
 
-      - name: Lint zammad docker compose file
-        run: docker compose config
-
-  super-linter:
-    name: "Super Linter"
+  instalacion:
+    # Levanta el ITSM completo y prueba claves, registro, avisos y respaldos.
     runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    env:
+      # Valores de prueba para una instalacion que se descarta.
+      POSTGRES_PASS: clave-inicial-ci
+      ELASTICSEARCH_ENABLED: "false"
+      GEIMSER_CI: "1"
     steps:
-      - name: checkout code
-        uses: actions/checkout@v6
-        with:
-          fetch-depth: 0
-
-      - name: Lint code base
-        uses: github/super-linter/slim@v7
-        env:
-          DEFAULT_BRANCH: master
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          LINTER_RULES_PATH: .github/linters
-          VALIDATE_ALL_CODEBASE: false
-          VALIDATE_JSCPD: false
-          VALIDATE_SHELL_SHFMT: false
-          VALIDATE_YAML_PRETTIER: false
-
-  tests:
-    name: "Run tests with remote docker image"
-    runs-on: ubuntu-24.04
-    timeout-minutes: 20
-    strategy:
-      matrix:
-        module:
-          - default
-          - add-cloudflare-tunnel
-          - add-external-network-to-elasticsearch
-          - add-external-network-to-nginx
-          - add-hostport-to-elasticsearch
-          - add-nginx-proxy-manager
-          - add-ollama
-          - apply-resource-limits
-          - disable-backup-service
-          - disable-elasticsearch-service
-    steps:
-      - name: Checkout
-        uses: actions/checkout@v6
-
-      - name: Set up test environment
-        run: .github/tests/setup/${{ matrix.module }}.sh
-
-      - name: Run tests
-        run: .github/tests/${{ matrix.module }}.sh
+      - uses: actions/checkout@v6
+      - name: Instalar
+        run: |
+          printf 'GEIMSER_CMDB_TOKEN=ci\nELASTICSEARCH_ENABLED=false\nMESH_EXPOSE_PORT=127.0.0.1:18443\n' > .env
+          docker compose build zammad-railsserver
+          docker compose up -d --scale zammad-elasticsearch=0
+      - name: Esperar
+        run: |
+          for _ in $(seq 1 90); do
+            [ "$(curl -s -o /dev/null -w '%{http_code}' http://localhost:8080/api/v1/signshow)" = 200 ] && exit 0
+            sleep 10
+          done
+          docker compose ps -a; docker compose logs --tail 80; exit 1
+      - name: Revisiones con Ruby de Zammad
+        run: |
+          docker compose cp . zammad-railsserver:/tmp/repo
+          docker compose exec -T zammad-railsserver sh -c '
+            bundle exec ruby /tmp/repo/scripts/check_asset_peripherals.rb &&
+            bundle exec ruby /tmp/repo/scripts/check_mesh_cmdb_reader.rb /tmp/repo/branding/initializers/geimser_mesh_cmdb.rb'
+      - name: Los secretos llegan solo a quien los usa
+        run: |
+          for servicio in zammad-nginx zammad-websocket zammad-backup; do
+            if docker compose exec -T "$servicio" env | grep -E '^(MESH_LOGIN_KEY|GEIMSER_CMDB_TOKEN)='; then exit 1; fi
+          done
+          docker compose exec -T zammad-railsserver env | grep -q '^GEIMSER_CMDB_TOKEN=ci'
+      - name: Claves temporales, registro y avisos
+        run: docker compose exec -T -e GEIMSER_CI=1 zammad-railsserver bundle exec rails r /tmp/repo/scripts/check_server_flow.rb
+      - name: Cambiar la clave de la base de datos
+        run: |
+          unset POSTGRES_PASS
+          bash scripts/rotate_db_password.sh
+          docker compose up -d --scale zammad-elasticsearch=0
+          for _ in $(seq 1 60); do
+            [ "$(curl -s -o /dev/null -w '%{http_code}' http://localhost:8080/api/v1/signshow)" = 200 ] && exit 0
+            sleep 10
+          done
+          docker compose logs --tail 80; exit 1
+      - name: Respaldo y restauracion
+        run: |
+          unset POSTGRES_PASS
+          for _ in $(seq 1 60); do
+            docker compose logs zammad-backup | grep -q 'backup finished' && break
+            sleep 5
+          done
+          sudo GEIMSER_BACKUP_DIR=/tmp/respaldo bash scripts/backup_extra.sh
+          sudo bash scripts/test_restore.sh

@@ -16,10 +16,15 @@ RUN if command -v apt-get >/dev/null 2>&1; then \
       echo 'No supported package manager found to install Node.js.' >&2; exit 1; \
     fi
 
+# Misma version que el servidor MeshCentral de docker-compose.yml. MeshCtrl
+# ejecuta ordenes en los equipos, por eso se fija y se comprueba su contenido.
+ARG MESHCTRL_VERSION=1.2.5
+ARG MESHCTRL_SHA256=7176faea7c69937447ea8483bf8c0ee9a2c6e4e29a417d87a0e6813da1beb071
 RUN mkdir -p /opt/geimser-meshctrl && \
     curl --fail --location --retry 3 --silent --show-error \
-      https://raw.githubusercontent.com/Ylianst/MeshCentral/master/meshctrl.js \
+      "https://raw.githubusercontent.com/Ylianst/MeshCentral/${MESHCTRL_VERSION}/meshctrl.js" \
       --output /opt/geimser-meshctrl/meshctrl.js && \
+    echo "${MESHCTRL_SHA256}  /opt/geimser-meshctrl/meshctrl.js" | sha256sum -c - && \
     npm install --prefix /opt/geimser-meshctrl --omit=dev --no-audit --no-fund minimist@1.2.8 ws@8.18.3
 
 ENV GEIMSER_MESHCTRL_PATH=/opt/geimser-meshctrl/meshctrl.js
@@ -44,6 +49,8 @@ COPY --chown=zammad:zammad branding/routes/geimser_mail_monitor.rb /opt/zammad/c
 COPY --chown=zammad:zammad branding/initializers/geimser_content_security_policy.rb /opt/zammad/config/initializers/zz_geimser_content_security_policy.rb
 COPY --chown=zammad:zammad branding/initializers/geimser_mesh_cmdb.rb /opt/zammad/config/initializers/zz_geimser_mesh_cmdb.rb
 COPY --chown=zammad:zammad branding/initializers/geimser_asset_peripherals.rb /opt/zammad/config/initializers/zz_geimser_asset_peripherals.rb
+COPY --chown=zammad:zammad branding/initializers/geimser_remote_actions.rb /opt/zammad/config/initializers/zz_geimser_remote_actions.rb
+COPY --chown=zammad:zammad branding/initializers/geimser_health_watch.rb /opt/zammad/config/initializers/zz_geimser_health_watch.rb
 COPY --chown=zammad:zammad branding/powershell/geimser_peripherals.ps1 /opt/zammad/contrib/geimser/geimser_peripherals.ps1
 COPY --chown=zammad:zammad branding/initializers/geimser_rbac.rb /opt/zammad/config/initializers/zz_geimser_rbac.rb
 COPY --chown=zammad:zammad branding/initializers/geimser_secure_secrets.rb /opt/zammad/config/initializers/zz_geimser_secure_secrets.rb

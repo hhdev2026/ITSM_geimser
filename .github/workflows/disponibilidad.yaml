@@ -1,0 +1,35 @@
+# Avisa desde fuera del servidor si el ITSM o MeshCentral dejan de responder.
+# Abre una incidencia en GitHub, que llega por correo, y la cierra al volver.
+name: Disponibilidad
+
+on:
+  workflow_dispatch:
+  schedule:
+    # Cada 30 minutos en horario laboral de Chile y cada hora el resto.
+    - cron: "*/30 11-23 * * *"
+    - cron: "0 0-10 * * *"
+
+permissions:
+  issues: write
+
+jobs:
+  comprobar:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      TITULO: El ITSM no responde
+    steps:
+      - run: |
+          caidos=()
+          for url in https://itsm.geimser.cl/api/v1/signshow https://remoto.geimser.cl/; do
+            curl -sfL -o /dev/null -m 20 --retry 3 --retry-delay 20 --retry-all-errors "$url" || caidos+=("$url")
+          done
+          abierta="$(gh issue list --state open --search "in:title \"$TITULO\"" --json number --jq '.[0].number // empty')"
+          if [ "${#caidos[@]}" -gt 0 ]; then
+            echo "Sin respuesta: ${caidos[*]}"
+            [ -n "$abierta" ] || gh issue create --title "$TITULO" --body "Sin respuesta: ${caidos[*]}"
+          elif [ -n "$abierta" ]; then
+            gh issue close "$abierta" --comment 'Volvió a responder.'
+          fi

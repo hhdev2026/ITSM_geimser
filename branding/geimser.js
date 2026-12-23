@@ -10,7 +10,6 @@
     // Almacenamiento no disponible: el contador solo ajusta la espera.
   }
 
-  var GEIMSER_GENERIC_PASSWORD = "GEimser.2026!";
   var GEIMSER_FORCE_PASSWORD_KEY = "geimser_must_change_password";
   var geimserPasswordChangeState = {
     checking: false,
@@ -1453,46 +1452,54 @@
     return rect.width > 0 && rect.height > 0;
   }
 
+  // 16 caracteres al azar que cumplen la politica de claves de Zammad.
+  function generateTemporaryPassword() {
+    var sets = ["ABCDEFGHJKLMNPQRSTUVWXYZ", "abcdefghijkmnopqrstuvwxyz", "23456789", "!#%*+-=?"];
+    function pick(chars) {
+      var limit = 256 - (256 % chars.length);
+      var byte = new Uint8Array(1);
+      do { window.crypto.getRandomValues(byte); } while (byte[0] >= limit);
+      return chars.charAt(byte[0] % chars.length);
+    }
+    var value = [0, 0, 1, 1, 2, 2, 3].map(function (index) { return pick(sets[index]); });
+    while (value.length < 16) value.push(pick(sets[0] + sets[1] + sets[2]));
+    return value.map(function (char) { return [pick(sets[0] + sets[1]) + pick(sets[2]) + pick(sets[1]), char]; })
+      .sort(function (left, right) { return left[0] < right[0] ? -1 : 1; })
+      .map(function (pair) { return pair[1]; }).join("");
+  }
+
+  // La clave solo se rellena si el administrador lo pide: editar a una persona
+  // no debe cambiarle la clave.
   function ensureTemporaryPasswordUserForm() {
     var app = document.querySelector("#app");
-    var hash = window.location.hash || "";
-    if (!app || !/^#manage\/users(?:\/|$)?/.test(hash)) {
-      document.querySelectorAll(".geimser-temp-password-banner").forEach(function (el) {
-        el.remove();
-      });
-      return;
-    }
+    if (!app || !/^#manage\/users(?:\/|$)?/.test(window.location.hash || "")) return;
 
-    var passwordInputs = Array.from(app.querySelectorAll("input[type='password'], input[name*='password'], input[id*='password']")).filter(function (input) {
+    var passwordInputs = Array.from(app.querySelectorAll("input[type='password']")).filter(function (input) {
       return !input.closest(".geimser-force-password-modal") && isVisibleElement(input);
     });
+    var form = passwordInputs[0] && passwordInputs[0].closest("form");
+    if (!form || form.querySelector(".geimser-temp-password-note")) return;
 
     passwordInputs.forEach(function (input) {
-      input.classList.add("geimser-temp-password-input");
       input.setAttribute("autocomplete", "new-password");
-      if (input.value !== GEIMSER_GENERIC_PASSWORD) {
-        geimserSetInputValue(input, GEIMSER_GENERIC_PASSWORD);
-      }
-
-      var field = input.closest(".form-group, .controls, .field, label") || input.parentElement;
-      if (field && !field.querySelector(".geimser-temp-password-note")) {
-        var note = document.createElement("div");
-        note.className = "geimser-temp-password-note";
-        note.innerHTML = 'Clave temporal: <strong>' + GEIMSER_GENERIC_PASSWORD + '</strong>. El usuario debera cambiarla al iniciar sesion.';
-        field.appendChild(note);
-      }
     });
 
-    var form = passwordInputs[0] && passwordInputs[0].closest("form");
-    if (!form || form.querySelector(".geimser-temp-password-banner")) return;
-
-    var banner = document.createElement("div");
-    banner.className = "geimser-temp-password-banner";
-    banner.innerHTML = [
-      '<strong>Creacion de usuario</strong>',
-      '<span>Se asignara automaticamente la clave temporal <code>' + GEIMSER_GENERIC_PASSWORD + '</code> y el usuario debera crear una clave segura en su primer ingreso.</span>'
-    ].join("");
-    form.insertBefore(banner, form.firstElementChild);
+    var note = document.createElement("div");
+    note.className = "geimser-temp-password-note";
+    note.innerHTML = '<button type="button">Generar clave temporal</button> <span role="status">La persona deberá cambiarla al entrar.</span>';
+    note.querySelector("button").addEventListener("click", function () {
+      var password = generateTemporaryPassword();
+      form.querySelectorAll("input[type='password']").forEach(function (input) {
+        geimserSetInputValue(input, password);
+      });
+      var status = note.querySelector("span");
+      status.textContent = "Cópiala ahora, no se vuelve a mostrar: ";
+      var code = document.createElement("code");
+      code.textContent = password;
+      status.appendChild(code);
+    });
+    var field = passwordInputs[0].closest(".form-group, .controls, .field, label") || passwordInputs[0].parentElement;
+    field.appendChild(note);
   }
 
   function sessionNeedsPasswordChange(session) {
@@ -1625,8 +1632,9 @@
       setLocalPasswordChangePreference(false);
       modal.classList.add("is-success");
       modal.querySelector(".geimser-force-password-header p").textContent = "Clave actualizada correctamente. Ya puedes continuar trabajando.";
+      // El servidor rechazo las consultas hechas con la clave temporal.
       window.setTimeout(function () {
-        modal.remove();
+        window.location.reload();
       }, 700);
     }).catch(function (error) {
       renderPasswordChangeError(modal, error.message);
@@ -2237,6 +2245,28 @@
     element.scrollIntoView({ behavior: reduced ? "auto" : "smooth", block: "start" });
   }
 
+  // Quien controlo, apago, encendio o consulto el equipo.
+  function loadCmdbActions(section, asset) {
+    fetch("/geimser/remote/actions?id=" + encodeURIComponent(asset.id), {
+      credentials: "same-origin",
+      headers: { "Accept": "application/json" }
+    }).then(function (response) {
+      return response.ok ? response.json() : { actions: [] };
+    }).then(function (payload) {
+      if (!payload.actions || !payload.actions.length) return;
+      section.hidden = false;
+      section.innerHTML = [
+        '<div class="geimser-cmdb-peripherals-head"><div><strong>Acciones remotas recientes</strong></div></div>',
+        '<div class="geimser-cmdb-peripheral-group"><ul>',
+        payload.actions.map(function (action) {
+          return '<li><strong>' + escapeHtml(action.label) + '</strong><span>' +
+            escapeHtml([action.user, formatRemoteDate(action.created_at), action.result].filter(Boolean).join(" · ")) + '</span></li>';
+        }).join(""),
+        '</ul></div>'
+      ].join("");
+    }).catch(function () {});
+  }
+
   function renderCmdbAssetDetail(container, asset, options) {
     options = options || {};
     var isOnline = asset.status === "online";
@@ -2264,6 +2294,7 @@
         ].join("");
       }).join(""),
       '  </div>',
+      '  <div class="geimser-cmdb-peripherals geimser-cmdb-actions" hidden></div>',
       '  <div class="geimser-cmdb-detail-actions">',
       options.row ? '    <button type="button" data-cmdb-back>Volver a la lista</button>' : '',
       '    <button type="button" data-cmdb-session="' + escapeHtml(remoteAssetSessionUrl(asset)) + '">Tomar control</button>',
@@ -2272,6 +2303,7 @@
     ].join("");
 
     loadCmdbPeripherals(container.querySelector(".geimser-cmdb-peripherals"), asset, options.query);
+    loadCmdbActions(container.querySelector(".geimser-cmdb-actions"), asset);
 
     var back = container.querySelector("[data-cmdb-back]");
     if (back) {
