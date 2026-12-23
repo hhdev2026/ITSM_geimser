@@ -20,7 +20,8 @@ def check(label, actual, expected)
   puts "ok #{label}"
 end
 
-def pending?(login) = User.find_by(login: login).preferences['geimser_must_change_password'] == true
+# Sin cache: el cambio lo hace el servidor, en otro proceso.
+def pending?(login) = User.uncached { User.find_by(login: login).preferences['geimser_must_change_password'] == true }
 
 admin = 'ci-admin@example.com'
 admin_password = SecureRandom.alphanumeric(20) + 'aaAA1!'
